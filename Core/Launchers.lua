@@ -99,8 +99,36 @@ L.RawSetPoint, L.RawSetSize = RawSetPoint, RawSetSize
 
 local function Forbidden(f)
 	if not f or not f.IsForbidden then return false end
-	local ok, forbidden = pcall(f.IsForbidden, f)
-	return (not ok) or forbidden
+	return f:IsForbidden() and true or false
+end
+
+--- Another addon's code: an LDB handler, a library call. Isolated so one bad
+--  launcher can't break the rest, and reported, never swallowed.
+local function Foreign(where, fn, ...)
+	local ok, a, b, c = xpcall(fn, A.Trace, ...)
+	if not ok then
+		A:Caught("launcher " .. where, a)
+		return false
+	end
+	return true, a, b, c
+end
+
+--- A borrowed button may carry a secure template. Moving or reshaping one in
+--  a fight is refused, so that work waits for the fight to end.
+local function Locked(b)
+	return InCombatLockdown() and b.IsProtected and b:IsProtected() and true or false
+end
+
+L.afterFight = {}
+local function AfterFight(entry, fn)
+	L.afterFight[entry] = fn
+	if L._regen then return end
+	L._regen = true
+	A:RegisterEvent(L, "PLAYER_REGEN_ENABLED", function()
+		local queue = L.afterFight
+		L.afterFight = {}
+		for e, f in pairs(queue) do f(e) end
+	end)
 end
 
 local function LDB()
@@ -153,8 +181,8 @@ local function IsAddonButton(frame, own)
 	if not frame.IsObjectType or not frame:IsObjectType("Frame") then return false end
 	if Forbidden(frame) then return false end
 
-	local ok, name = pcall(RawGetName, frame)
-	if not ok or not name or name == "" then return false end
+	local name = RawGetName(frame)
+	if not name or name == "" then return false end
 
 	-- Blizzard declares its globals securely and addons cannot, so this sorts
 	-- the furniture from the arrivals without a list to keep up to date.
@@ -204,18 +232,18 @@ end
 local function Unfade(f)
 	if f.showOnMouseover == nil and not f.fadeOut then return end
 	f.showOnMouseover = false
-	if f.fadeOut and f.fadeOut.Stop then pcall(f.fadeOut.Stop, f.fadeOut) end
-	if f.SetAlpha then pcall(f.SetAlpha, f, 1) end
+	if f.fadeOut and f.fadeOut.Stop then f.fadeOut:Stop() end
+	if f.SetAlpha then f:SetAlpha(1) end
 end
 
 local function Pacify(button, ldbiName)
 	local ldbi = DBIcon()
 	if ldbi and ldbiName and ldbi.IsRegistered and ldbi:IsRegistered(ldbiName) then
-		pcall(ldbi.Lock, ldbi, ldbiName)
+		Foreign("LibDBIcon Lock", ldbi.Lock, ldbi, ldbiName)
 	end
 	if button.SetScript then
-		pcall(button.SetScript, button, "OnDragStart", nil)
-		pcall(button.SetScript, button, "OnDragStop", nil)
+		button:SetScript("OnDragStart", nil)
+		button:SetScript("OnDragStop", nil)
 	end
 	Unfade(button)
 end
@@ -228,8 +256,8 @@ end
 --  the button stays where it was while the surface sits higher, so the surface's
 --  own art is painted over the top of it and the click never lands.
 local function Unpin(f)
-	if f.SetFixedFrameStrata then pcall(f.SetFixedFrameStrata, f, false) end
-	if f.SetFixedFrameLevel then pcall(f.SetFixedFrameLevel, f, false) end
+	if f.SetFixedFrameStrata then f:SetFixedFrameStrata(false) end
+	if f.SetFixedFrameLevel then f:SetFixedFrameLevel(false) end
 end
 
 -- What a third-party button hangs off itself, none of which is ours to keep:
@@ -262,8 +290,8 @@ local FURNITURE = {
 local function FindIcon(b, regions)
 	if type(b.icon) == "table" and b.icon.SetTexCoord then return b.icon end
 
-	local ok, name = pcall(RawGetName, b)
-	if ok and name and _G[name .. "Icon"] then
+	local name = RawGetName(b)
+	if name and _G[name .. "Icon"] then
 		local r = _G[name .. "Icon"]
 		if type(r) == "table" and r.SetTexCoord then return r end
 	end
@@ -271,10 +299,10 @@ local function FindIcon(b, regions)
 	local best, bestArea
 	for _, r in ipairs(regions) do
 		if r.GetObjectType and r:GetObjectType() == "Texture" then
-			local okt, tex = pcall(r.GetTexture, r)
-			local area = (r.GetWidth and (r:GetWidth() or 0) * (r:GetHeight() or 0)) or 0
+			local tex = r:GetTexture()
+			local area = (r:GetWidth() or 0) * (r:GetHeight() or 0)
 			-- A texture with nothing in it is not the icon.
-			if okt and tex and (not bestArea or area > bestArea) then
+			if tex and (not bestArea or area > bestArea) then
 				best, bestArea = r, area
 			end
 		end
@@ -300,9 +328,9 @@ function L.SkinButton(b)
 
 	for _, r in ipairs(regions) do
 		if r ~= icon and r.GetObjectType and r:GetObjectType() == "Texture" then
-			pcall(r.SetTexture, r, nil)
-			pcall(r.SetAlpha, r, 0)
-			pcall(r.Hide, r)
+			r:SetTexture(nil)
+			r:SetAlpha(0)
+			r:Hide()
 			b.__aetherHidden = b.__aetherHidden + 1
 		end
 	end
@@ -310,33 +338,31 @@ function L.SkinButton(b)
 	if icon then
 		-- Trim the icon's own baked border before masking, the way every icon in
 		-- this UI is trimmed, or the circle cuts through somebody's frame art.
-		pcall(icon.SetTexCoord, icon, 0.08, 0.92, 0.08, 0.92)
-		pcall(icon.ClearAllPoints, icon)
-		pcall(icon.SetPoint, icon, "TOPLEFT", b, "TOPLEFT", 2, -2)
-		pcall(icon.SetPoint, icon, "BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2)
-		pcall(icon.SetDrawLayer, icon, "ARTWORK")
-		pcall(W.AddMask, icon, b, Media.texture.chipDisc, b)
+		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		icon:ClearAllPoints()
+		icon:SetPoint("TOPLEFT", b, "TOPLEFT", 2, -2)
+		icon:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2)
+		icon:SetDrawLayer("ARTWORK")
+		W.AddMask(icon, b, Media.texture.chipDisc, b)
 		b.__aetherIcon = icon
 	end
 
 	if not b.__aetherRing then
-		local ok, ring = pcall(b.CreateTexture, b, nil, "OVERLAY")
-		if ok and ring then
-			-- Chip-Rim, and lapped one PHYSICAL pixel proud of the icon rather
-			-- than flush on it. Ring is 256 because the minimap magnifies it;
-			-- these buttons are twenty-six across, so it was minified ten times
-			-- and the rim fell under a pixel - the crunchy bezel that got
-			-- reported. And flush over a masked icon leaves the mask's own
-			-- stair-stepping showing outside the rim, which is the same note
-			-- W.CreateBadge and minimap_border() both carry.
-			ring:SetTexture(Media.texture.chipRim)
-			local proud = A:PxIn(b)
-			ring:SetPoint("TOPLEFT", b, "TOPLEFT", -proud, proud)
-			ring:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", proud, -proud)
-			local c = Palette.c.glassEdge
-			ring:SetVertexColor(c[1], c[2], c[3], 0.9)
-			b.__aetherRing = ring
-		end
+		-- Chip-Rim, and lapped one PHYSICAL pixel proud of the icon rather
+		-- than flush on it. Ring is 256 because the minimap magnifies it;
+		-- these buttons are twenty-six across, so it was minified ten times
+		-- and the rim fell under a pixel - the crunchy bezel that got
+		-- reported. And flush over a masked icon leaves the mask's own
+		-- stair-stepping showing outside the rim, which is the same note
+		-- W.CreateBadge and minimap_border() both carry.
+		local ring = b:CreateTexture(nil, "OVERLAY")
+		ring:SetTexture(Media.texture.chipRim)
+		local proud = A:PxIn(b)
+		ring:SetPoint("TOPLEFT", b, "TOPLEFT", -proud, proud)
+		ring:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", proud, -proud)
+		local c = Palette.c.glassEdge
+		ring:SetVertexColor(c[1], c[2], c[3], 0.9)
+		b.__aetherRing = ring
 	end
 
 	b.__aetherSkinned = true
@@ -347,6 +373,7 @@ end
 function L:Prepare(entry)
 	if not entry or not entry.button or entry.owned then return end
 	if entry._prepared then return end
+	if Locked(entry.button) then return AfterFight(entry, function(e) L:Prepare(e) end) end
 	entry._prepared = true
 	Pacify(entry.button, entry.ldbiName)
 	Unpin(entry.button)
@@ -355,7 +382,7 @@ function L:Prepare(entry)
 	-- happen inside the minimap drawer's Collect, which meant retiring the
 	-- drawer would have left every button on the rail wearing whatever bevel
 	-- its own addon shipped.
-	pcall(L.SkinButton, entry.button)
+	L.SkinButton(entry.button)
 end
 
 -- ---------------------------------------------------------------------------
@@ -392,16 +419,18 @@ function L:RefreshIcon(entry)
 	if not entry or not entry.owned or not entry.button then return end
 	local obj = entry.obj
 	if not obj then return end
-	local tex = obj.icon
-	if tex then
-		pcall(entry.button.icon.SetTexture, entry.button.icon, tex)
+	-- The object's fields are another addon's data, so their types are checked.
+	local tex, icon = obj.icon, entry.button.icon
+	if type(tex) == "string" or type(tex) == "number" then
+		icon:SetTexture(tex)
 		local c = obj.iconCoords
-		if type(c) == "table" and #c == 4 then
-			pcall(entry.button.icon.SetTexCoord, entry.button.icon, c[1], c[2], c[3], c[4])
+		if type(c) == "table" and #c == 4 and type(c[1]) == "number" and type(c[2]) == "number"
+			and type(c[3]) == "number" and type(c[4]) == "number" then
+			icon:SetTexCoord(c[1], c[2], c[3], c[4])
 		end
 		local r, g, bl = obj.iconR, obj.iconG, obj.iconB
-		if r and g and bl then
-			pcall(entry.button.icon.SetVertexColor, entry.button.icon, r, g, bl)
+		if type(r) == "number" and type(g) == "number" and type(bl) == "number" then
+			icon:SetVertexColor(r, g, bl)
 		end
 	end
 end
@@ -423,7 +452,7 @@ function L:Click(entry, button)
 	if obj then
 		local fn = obj.OnClick
 		if type(fn) == "function" then
-			return (pcall(fn, entry.button, button))
+			return (Foreign("OnClick " .. tostring(entry.key), fn, entry.button, button))
 		end
 	end
 
@@ -431,13 +460,11 @@ function L:Click(entry, button)
 	-- That is the whole of what a hand-rolled minimap button offers.
 	local f = entry.button
 	if f and not entry.owned and f.GetScript then
-		local ok, fn = pcall(f.GetScript, f, "OnClick")
-		if ok and type(fn) == "function" then
-			return (pcall(fn, f, button))
-		end
-		local ok2, fn2 = pcall(f.GetScript, f, "OnMouseUp")
-		if ok2 and type(fn2) == "function" then
-			return (pcall(fn2, f, button))
+		for _, script in ipairs({ "OnClick", "OnMouseUp" }) do
+			local fn = f:HasScript(script) and f:GetScript(script)
+			if type(fn) == "function" then
+				return (Foreign(script .. " " .. tostring(entry.key), fn, f, button))
+			end
 		end
 	end
 
@@ -459,30 +486,31 @@ function L:ShowTooltip(frame, entry)
 	if not obj then return false end
 
 	local tip = obj.tooltip
-	if type(tip) == "table" and tip.Show then
-		pcall(tip.SetOwner, tip, frame, "ANCHOR_NONE")
-		pcall(tip.ClearAllPoints, tip)
-		pcall(tip.SetPoint, tip, "TOPLEFT", frame, "BOTTOMLEFT", 0, -4)
-		pcall(tip.Show, tip)
+	-- Not a GameTooltip, so it may have no SetOwner.
+	if type(tip) == "table" and tip.Show and tip.SetPoint then
+		if tip.SetOwner then tip:SetOwner(frame, "ANCHOR_NONE") end
+		tip:ClearAllPoints()
+		tip:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 0, -4)
+		tip:Show()
 		entry._tip = tip
 		return true
 	end
 
 	local onEnter = obj.OnEnter
 	if type(onEnter) == "function" then
-		pcall(onEnter, frame)
+		Foreign("OnEnter " .. tostring(entry.key), onEnter, frame)
 		entry._usedOnEnter = true
 		return true
 	end
 
 	local fill = obj.OnTooltipShow
 	if type(fill) == "function" and GameTooltip then
-		pcall(GameTooltip.SetOwner, GameTooltip, frame, "ANCHOR_NONE")
-		pcall(GameTooltip.ClearAllPoints, GameTooltip)
-		pcall(GameTooltip.SetPoint, GameTooltip, "TOPLEFT", frame, "BOTTOMLEFT", 0, -4)
-		pcall(GameTooltip.ClearLines, GameTooltip)
-		pcall(fill, GameTooltip)
-		pcall(GameTooltip.Show, GameTooltip)
+		GameTooltip:SetOwner(frame, "ANCHOR_NONE")
+		GameTooltip:ClearAllPoints()
+		GameTooltip:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 0, -4)
+		GameTooltip:ClearLines()
+		Foreign("OnTooltipShow " .. tostring(entry.key), fill, GameTooltip)
+		GameTooltip:Show()
 		entry._tip = GameTooltip
 		return true
 	end
@@ -494,11 +522,11 @@ function L:HideTooltip(frame, entry)
 	local obj = entry and entry.obj
 	if entry and entry._usedOnEnter and obj and type(obj.OnLeave) == "function" then
 		entry._usedOnEnter = nil
-		pcall(obj.OnLeave, frame)
+		Foreign("OnLeave " .. tostring(entry.key), obj.OnLeave, frame)
 		return
 	end
 	if entry and entry._tip then
-		pcall(entry._tip.Hide, entry._tip)
+		entry._tip:Hide()
 		entry._tip = nil
 	end
 end
@@ -526,7 +554,7 @@ local function AdoptButton(entry, button, ldbiName)
 	if entry.button and not entry.owned then return false end
 	if entry.button and entry.owned then
 		-- Drop the proxy. It is ours, so this is free and safe anywhere.
-		pcall(entry.button.Hide, entry.button)
+		entry.button:Hide()
 		L.seen[entry.button] = nil
 		entry._prepared = nil
 	end
@@ -553,7 +581,7 @@ function L:ScanLDB()
 	-- `for` with no state table, which fails as
 	-- "bad argument #1 to '(for generator)' (table expected, got nil)" - the
 	-- first thing this file did when it met the real library.
-	local ok, iterFn, iterState, iterKey = pcall(ldb.DataObjectIterator, ldb)
+	local ok, iterFn, iterState, iterKey = Foreign("LDB iterator", ldb.DataObjectIterator, ldb)
 	if not ok or type(iterFn) ~= "function" then return 0 end
 
 	for name, obj in iterFn, iterState, iterKey do
@@ -586,8 +614,8 @@ function L:ScanDBIcon()
 	if not ldbi or not ldbi.GetButtonList then return 0 end
 
 	local found = 0
-	local ok, list = pcall(ldbi.GetButtonList, ldbi)
-	for _, name in ipairs(ok and list or {}) do
+	local ok, list = Foreign("LibDBIcon button list", ldbi.GetButtonList, ldbi)
+	for _, name in ipairs(ok and type(list) == "table" and list or {}) do
 		local b = ldbi:GetMinimapButton(name)
 		if b then
 			local entry = self.byKey[name]
@@ -608,8 +636,7 @@ function L:ScanDBIcon()
 			-- addon can register a `data source` and still give it an icon.
 			local ldb = LDB()
 			if ldb and not entry.obj and ldb.GetDataObjectByName then
-				local okObj, obj = pcall(ldb.GetDataObjectByName, ldb, name)
-				if okObj then entry.obj = obj end
+				entry.obj = ldb:GetDataObjectByName(name)
 			end
 		end
 	end
@@ -632,9 +659,9 @@ local OWNER_SUFFIX = {
 --  to Enchantrix - nothing about the two names says so, and no amount of
 --  stripping "minimap icon" off one end gets from "Enx" to "Enchantrix".
 local function TaintedBy(name)
-	if not issecurevariable or not name then return nil end
-	local ok, secure, addon = pcall(issecurevariable, name)
-	if not ok or secure then return nil end
+	if not issecurevariable or type(name) ~= "string" then return nil end
+	local secure, addon = issecurevariable(name)
+	if secure then return nil end
 	return type(addon) == "string" and addon ~= "" and addon or nil
 end
 
@@ -687,8 +714,8 @@ function L:ScanMinimap(own)
 
 	for _, child in ipairs(children) do
 		if IsAddonButton(child, own) then
-			local okName, name = pcall(RawGetName, child)
-			local key = (okName and name) or tostring(child)
+			local name = RawGetName(child)
+			local key = name or tostring(child)
 			if not self.byKey[key] then
 				-- Onto the addon's own launcher where it has one, the same way a
 				-- LibDBIcon button joins the entry it was registered under.
@@ -701,7 +728,7 @@ function L:ScanMinimap(own)
 				if not self.seen[child] then
 					Add({
 						key    = key,
-						label  = (okName and name) or "?",
+						label  = name or "?",
 						source = "minimap",
 						button = child,
 						owned  = false,
@@ -743,14 +770,14 @@ function L:StartScanning(own)
 	local ldb = LDB()
 	if ldb and ldb.RegisterCallback and not self._ldbHooked then
 		self._ldbHooked = true
-		pcall(ldb.RegisterCallback, self, "LibDataBroker_DataObjectCreated",
+		Foreign("LDB callback", ldb.RegisterCallback, self, "LibDataBroker_DataObjectCreated",
 			function() L:Scan(L._own) end)
 	end
 
 	local ldbi = DBIcon()
 	if ldbi and ldbi.RegisterCallback and not self._ldbiHooked then
 		self._ldbiHooked = true
-		pcall(ldbi.RegisterCallback, self, "LibDBIcon_IconCreated",
+		Foreign("LibDBIcon callback", ldbi.RegisterCallback, self, "LibDBIcon_IconCreated",
 			function() L:Scan(L._own) end)
 	end
 
@@ -819,8 +846,12 @@ function L:Unpark(entry)
 	entry._parked = nil
 	local b = entry.button
 	if not b then return end
-	if b.SetAlpha then pcall(b.SetAlpha, b, 1) end
-	if b.EnableMouse then pcall(b.EnableMouse, b, true) end
+	if Locked(b) then
+		entry._parked = true
+		return AfterFight(entry, function(e) L:Unpark(e) end)
+	end
+	b:SetAlpha(1)
+	b:EnableMouse(true)
 end
 
 --- Take a borrowed frame out of play without hiding it.
@@ -835,11 +866,12 @@ end
 function L:Park(entry)
 	local b = entry and entry.button
 	if not b then return end
+	if Locked(b) then return AfterFight(entry, function(e) L:Park(e) end) end
 	self._parking = true
-	if b.SetAlpha then pcall(b.SetAlpha, b, 0) end
-	if b.EnableMouse then pcall(b.EnableMouse, b, false) end
-	pcall(RawClearAllPoints, b)
-	pcall(RawSetPoint, b, "TOPLEFT", UIParent, "TOPLEFT", -10000, 0)
+	b:SetAlpha(0)
+	b:EnableMouse(false)
+	RawClearAllPoints(b)
+	RawSetPoint(b, "TOPLEFT", UIParent, "TOPLEFT", -10000, 0)
 	self._parking = nil
 	entry._parked = true
 	entry._place = nil
@@ -858,8 +890,9 @@ function L:Place(entry, fn)
 	local b = entry and entry.button
 	if not b or not fn then return end
 	entry._place = fn
+	if Locked(b) then return AfterFight(entry, function(e) L:Place(e, fn) end) end
 	self._parking = true
-	pcall(fn)
+	fn()
 	self._parking = nil
 	if not entry.owned then self:Watch(b) end
 end
@@ -899,16 +932,14 @@ function L:Watch(b)
 		if e._parked then
 			L:Park(e)
 		else
-			L._parking = true
-			pcall(e._place)
-			L._parking = nil
+			L:Place(e, e._place)
 		end
 	end
-	pcall(hooksecurefunc, b, "SetPoint", function() escaped("SetPoint") end)
-	pcall(hooksecurefunc, b, "SetAlpha", function(_, a)
+	hooksecurefunc(b, "SetPoint", function() escaped("SetPoint") end)
+	hooksecurefunc(b, "SetAlpha", function(_, a)
 		if a and a > 0 then escaped("SetAlpha") end
 	end)
-	pcall(hooksecurefunc, b, "EnableMouse", function(_, on)
+	hooksecurefunc(b, "EnableMouse", function(_, on)
 		if on then escaped("EnableMouse") end
 	end)
 end
@@ -946,7 +977,11 @@ function L:OnChanged(key, fn)
 end
 
 function L:Changed()
-	for _, fn in pairs(self.listeners) do pcall(fn) end
+	-- Our own dispatcher: one surface failing must not stop the others.
+	for key, fn in pairs(self.listeners) do
+		local ok, err = xpcall(fn, A.Trace)
+		if not ok then A:Caught("launcher listener '" .. tostring(key) .. "'", err) end
+	end
 end
 
 --- Deterministic order. `pairs` is not, and a drawer whose buttons shuffle
