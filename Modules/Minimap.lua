@@ -124,8 +124,7 @@ end
 
 local function Forbidden(f)
 	if not f or not f.IsForbidden then return false end
-	local ok, forbidden = pcall(f.IsForbidden, f)
-	return (not ok) or forbidden
+	return f:IsForbidden() and true or false
 end
 
 --- Take one piece of furniture off screen for good.
@@ -144,12 +143,10 @@ local function BanishObject(f, key, report)
 		return
 	end
 
-	-- One pcall per call. Bundling them means a throw on the first silently
-	-- skips the rest, which is how the action bar sweep once hid nothing.
-	if f.UnregisterAllEvents then pcall(f.UnregisterAllEvents, f) end
-	if f.Hide then pcall(f.Hide, f) end
-	if f.SetAlpha then pcall(f.SetAlpha, f, 0) end
-	if f.SetParent then pcall(f.SetParent, f, GetHider()) end
+	if f.UnregisterAllEvents then f:UnregisterAllEvents() end
+	if f.Hide then f:Hide() end
+	if f.SetAlpha then f:SetAlpha(0) end
+	if f.SetParent then f:SetParent(GetHider()) end
 
 	if report and key then
 		report[key] = (f.IsShown and f:IsShown()) and "STILL SHOWN" or "hidden"
@@ -181,9 +178,9 @@ local function SweepCluster(root, report, keep, depth)
 
 	if root.GetRegions then
 		for _, r in ipairs(A.Regions(root)) do
-			if r and not keep[r] and r.Hide then
-				pcall(r.Hide, r)
-				if r.SetAlpha then pcall(r.SetAlpha, r, 0) end
+			if not keep[r] then
+				r:Hide()
+				r:SetAlpha(0)
 			end
 		end
 	end
@@ -191,8 +188,8 @@ local function SweepCluster(root, report, keep, depth)
 	if not root.GetChildren then return end
 	for _, child in ipairs(A.Children(root)) do
 		if child and not keep[child] and not Forbidden(child) then
-			local ok, name = pcall(child.GetName, child)
-			local mine = ok and name and issecurevariable and issecurevariable(name)
+			local name = child:GetName()
+			local mine = name and issecurevariable and issecurevariable(name)
 			if mine then
 				-- The backdrop is the parent of the zoom, tracking and day/night
 				-- buttons. Recurse rather than banish, so a third-party button
@@ -243,7 +240,7 @@ function MM:HideBlizzard()
 	-- screen* though, empty: other addons anchor to it, and moving it would take
 	-- their frames with it.
 	if _G.MinimapCluster and not InCombatLockdown() then
-		pcall(_G.MinimapCluster.EnableMouse, _G.MinimapCluster, false)
+		_G.MinimapCluster:EnableMouse(false)
 	end
 end
 
@@ -272,9 +269,7 @@ end
 local function ZonePVPColor()
 	local fn = (C_PvP and C_PvP.GetZonePVPInfo) or _G.GetZonePVPInfo
 	if not fn then return nil end
-	local ok, pvpType = pcall(fn)
-	if not ok then return nil end
-	return A.Palette.c.zonePvP[pvpType or ""]
+	return A.Palette.c.zonePvP[fn() or ""]
 end
 
 --- Player position as two whole numbers, or nil.
@@ -285,10 +280,11 @@ end
 --  ten times a second for the length of a raid.
 local function Coords()
 	if not C_Map or not C_Map.GetBestMapForUnit then return nil end
-	local ok, uiMap = pcall(C_Map.GetBestMapForUnit, "player")
-	if not ok or not uiMap then return nil end
-	local ok2, pos = pcall(C_Map.GetPlayerMapPosition, uiMap, "player")
-	if not ok2 or not pos or not pos.x then return nil end
+	local uiMap = C_Map.GetBestMapForUnit("player")
+	if not uiMap then return nil end
+	-- nil in an instance, where the position is hidden.
+	local pos = C_Map.GetPlayerMapPosition(uiMap, "player")
+	if not pos or not pos.x then return nil end
 	return math.floor(pos.x * 100 + 0.5), math.floor(pos.y * 100 + 0.5)
 end
 
@@ -598,11 +594,7 @@ function MM:SetDetached(on, holder)
 	self._detached = on and true or nil
 	for _, f in ipairs(self:Detachable()) do
 		if f then
-			if on then
-				pcall(f.SetParent, f, holder)
-			else
-				pcall(f.SetParent, f, UIParent)
-			end
+			f:SetParent(on and holder or UIParent)
 		end
 	end
 	return true
@@ -617,18 +609,17 @@ function MM:AnchorAll()
 	f.border:SetAlpha(cfg.border == nil and 1 or cfg.border)
 
 	if _G.Minimap and not InCombatLockdown() then
-		pcall(_G.Minimap.SetParent, _G.Minimap, f)
-		pcall(_G.Minimap.ClearAllPoints, _G.Minimap)
-		pcall(_G.Minimap.SetPoint, _G.Minimap, "CENTER", f, "CENTER", 0, 0)
-		pcall(_G.Minimap.SetSize, _G.Minimap, cfg.size, cfg.size)
-		if _G.Minimap.SetMaskTexture then
-			pcall(_G.Minimap.SetMaskTexture, _G.Minimap, Media.texture.circleMask)
-		end
+		local map = _G.Minimap
+		map:SetParent(f)
+		map:ClearAllPoints()
+		map:SetPoint("CENTER", f, "CENTER", 0, 0)
+		map:SetSize(cfg.size, cfg.size)
+		if map.SetMaskTexture then map:SetMaskTexture(Media.texture.circleMask) end
 		-- Under the inner shadow and the rim. Blizzard's own default is LOW/2,
 		-- and staying in that band keeps the map behaving the way every other
 		-- addon expects it to.
-		pcall(_G.Minimap.SetFrameStrata, _G.Minimap, "LOW")
-		pcall(_G.Minimap.SetFrameLevel, _G.Minimap, f:GetFrameLevel() + 1)
+		map:SetFrameStrata("LOW")
+		map:SetFrameLevel(f:GetFrameLevel() + 1)
 	end
 
 	self.pill:SetScale(A.db.profile.scale)
@@ -679,11 +670,11 @@ local function OpenCalendar()
 		return
 	end
 	if type(_G.ToggleCalendar) == "function" then
-		pcall(_G.ToggleCalendar)
+		_G.ToggleCalendar()
 	else
 		local load = (_G.C_AddOns and _G.C_AddOns.LoadAddOn) or _G.LoadAddOn
-		if not _G.CalendarFrame and load then pcall(load, "Blizzard_Calendar") end
-		if _G.Calendar_Toggle then pcall(_G.Calendar_Toggle)
+		if not _G.CalendarFrame and load then load("Blizzard_Calendar") end
+		if _G.Calendar_Toggle then _G.Calendar_Toggle()
 		elseif _G.CalendarFrame then _G.CalendarFrame:Show() end
 	end
 	WatchCalendar()
@@ -692,7 +683,7 @@ end
 local function CloseCalendar()
 	local f = _G.CalendarFrame
 	if not f then return end
-	if _G.Calendar_Hide then pcall(_G.Calendar_Hide) else f:Hide() end
+	if _G.Calendar_Hide then _G.Calendar_Hide() else f:Hide() end
 end
 
 -- ---------------------------------------------------------------------------
@@ -721,16 +712,15 @@ end
 local function TrackingCount()
 	local CM = _G.C_Minimap
 	if not (CM and CM.GetNumTrackingTypes and CM.GetTrackingInfo and CM.SetTracking) then return nil end
-	local ok, n = pcall(CM.GetNumTrackingTypes)
-	if ok and type(n) == "number" and n > 0 then return n end
+	local n = CM.GetNumTrackingTypes()
+	if type(n) == "number" and n > 0 then return n end
 	return nil
 end
 
 --- A tracking type's name and whether it is on. The table form, or the older
 --  name, texture, active returns.
 local function TrackingInfo(i)
-	local ok, a, _, c = pcall(_G.C_Minimap.GetTrackingInfo, i)
-	if not ok then return nil end
+	local a, _, c = _G.C_Minimap.GetTrackingInfo(i)
 	if type(a) == "table" then return a.name, a.active end
 	return a, c
 end
@@ -744,7 +734,7 @@ local function TrackingMenu(_, root)
 				function() return select(2, TrackingInfo(i)) and true or false end,
 				function()
 					local _, on = TrackingInfo(i)
-					pcall(_G.C_Minimap.SetTracking, i, not on)
+					_G.C_Minimap.SetTracking(i, not on)
 				end)
 		end
 	end
@@ -804,13 +794,13 @@ local function WorldTrunk() return A.Trunk:Get("world") end
 
 local function SpellInfo(id)
 	if _G.GetSpellInfo then
-		local ok, name, _, icon = pcall(_G.GetSpellInfo, id)
-		if ok and name then return name, icon end
+		local name, _, icon = _G.GetSpellInfo(id)
+		if name then return name, icon end
 	end
 	local CS = _G.C_Spell
 	if CS and CS.GetSpellInfo then
-		local ok, t = pcall(CS.GetSpellInfo, id)
-		if ok and type(t) == "table" and t.name then return t.name, t.iconID end
+		local t = CS.GetSpellInfo(id)
+		if type(t) == "table" and t.name then return t.name, t.iconID end
 	end
 	return nil
 end
@@ -820,10 +810,7 @@ end
 local function Knows(id)
 	for _, key in ipairs({ "IsPlayerSpell", "IsSpellKnown" }) do
 		local f = _G[key]
-		if f then
-			local ok, yes = pcall(f, id)
-			if ok and yes then return true end
-		end
+		if f and f(id) then return true end
 	end
 	return false
 end
@@ -849,8 +836,8 @@ end
 --  placeholder rather than nil (SmartBuff's Cast.lua:25 tests for it).
 function Track:Texture()
 	if not _G.GetTrackingTexture then return nil end
-	local ok, tex = pcall(_G.GetTrackingTexture)
-	if not ok or tex == nil or tex == "" or tex == 0 then return nil end
+	local tex = _G.GetTrackingTexture()
+	if tex == nil or tex == "" or tex == 0 then return nil end
 	if type(tex) == "string" and tex:lower():find("tracking\\none", 1, true) then return nil end
 	return tex
 end
@@ -866,9 +853,9 @@ function Track:Name()
 	end
 	if not tip.SetTrackingSpell then return nil end
 	tip:SetOwner(UIParent, "ANCHOR_NONE")
-	local ok = pcall(tip.SetTrackingSpell, tip)
+	tip:SetTrackingSpell()
 	local line = _G[ADDON .. "TrackingScanTextLeft1"]
-	local name = ok and line and line:GetText() or nil
+	local name = line and line:GetText() or nil
 	tip:Hide()
 	return (type(name) == "string" and name ~= "") and name or nil
 end
@@ -890,7 +877,7 @@ local function RowEnter(row)
 		GameTooltip:SetPoint("LEFT", row, "RIGHT", TR_PAD, 0)
 	end
 	if GameTooltip.SetSpellByID then
-		pcall(GameTooltip.SetSpellByID, GameTooltip, row.spell.id)
+		GameTooltip:SetSpellByID(row.spell.id)
 	else
 		GameTooltip:SetText(row.spell.name)
 	end
@@ -964,7 +951,7 @@ function Track:Build()
 	p.stop:SetScript("OnEnter", function(s) s.hl:Show() end)
 	p.stop:SetScript("OnLeave", function(s) s.hl:Hide() end)
 	p.stop:SetScript("OnClick", function()
-		if _G.CancelTrackingBuff then pcall(_G.CancelTrackingBuff) end
+		if _G.CancelTrackingBuff then _G.CancelTrackingBuff() end
 	end)
 	-- Hidden however it goes - Escape included - the casting buttons go too.
 	p:HookScript("OnHide", function() Track:HideButtons() end)
@@ -1016,8 +1003,7 @@ function Track:Fill()
 		-- Druid tracking outside Cat Form: there, but it will not cast.
 		local usable = true
 		if _G.IsUsableSpell then
-			local ok, u = pcall(_G.IsUsableSpell, spell.name)
-			usable = not ok or u and true or false
+			usable = _G.IsUsableSpell(spell.name) and true or false
 		end
 		row.usable = usable
 		W.Color(row.name, on and c.accent or (usable and c.text or c.textDim))
@@ -1202,21 +1188,21 @@ function MM:OpenTracking(anchor, stub)
 	-- frame - so the list would open where nobody can see it. Park it on the
 	-- anchor first; position only, it stays hidden and mouse-off.
 	if b and not b.menuGenerator and b.OpenMenu and not InCombatLockdown() then
-		pcall(b.ClearAllPoints, b)
-		pcall(b.SetPoint, b, "CENTER", anchor, "CENTER", 0, 0)
+		b:ClearAllPoints()
+		b:SetPoint("CENTER", anchor, "CENTER", 0, 0)
 	end
 	if b and b.menuGenerator and menu then
 		-- Borrowed, not copied, so the list stays whatever Blizzard says.
-		pcall(menu, anchor, b.menuGenerator)
+		menu(anchor, b.menuGenerator)
 	elseif b and b.OpenMenu then
-		pcall(b.OpenMenu, b)
+		b:OpenMenu()
 	elseif menu and TrackingCount() then
-		pcall(menu, anchor, TrackingMenu)
+		menu(anchor, TrackingMenu)
 	-- ERA HAS NO MENU AT ALL. The toc gates MinimapTracking_Simple to vanilla:
 	-- a bare frame with an icon and NO button, because tracking there is a buff
 	-- you cast. Cancelling it is the whole of what that frame did.
 	elseif _G.CancelTrackingBuff then
-		pcall(_G.CancelTrackingBuff)
+		_G.CancelTrackingBuff()
 	end
 end
 
@@ -1256,7 +1242,7 @@ function MM:OnEnable()
 					MM:OpenTracking(_G.Minimap)
 					return
 				end
-				if _G.Minimap_OnClick then pcall(_G.Minimap_OnClick, self_, button) end
+				if _G.Minimap_OnClick then _G.Minimap_OnClick(self_, button) end
 			end)
 		end
 	end
@@ -1311,12 +1297,13 @@ function MM:OnEnable()
 	-- left behind go when it ends.
 	A:RegisterEvent(Track, "PLAYER_REGEN_DISABLED", function()
 		Track.window = true
-		local ok, err = pcall(function()
+		-- Caught so the window flag always comes down; reported, not swallowed.
+		local ok, err = xpcall(function()
 			Track:Close()
 			Track:HideButtons()
-		end)
+		end, A.Trace)
 		Track.window = nil
-		if not ok then error(err, 0) end
+		if not ok then A:Caught("tracking at fight start", err) end
 	end)
 	A:RegisterEvent(Track, "PLAYER_REGEN_ENABLED", function()
 		if Track.dirty then
