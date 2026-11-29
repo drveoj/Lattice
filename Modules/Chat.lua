@@ -103,9 +103,9 @@ local TAB_PIECES = { "Left", "Middle", "Right" }
 --  loops at the top - it is the Hide that gets it out of them, not the texture.
 local function Kill(region)
 	if not region then return end
-	if region.Hide then pcall(region.Hide, region) end
-	if region.SetTexture then pcall(region.SetTexture, region, nil) end
-	if region.SetAlpha then pcall(region.SetAlpha, region, 0) end
+	if region.Hide then region:Hide() end
+	if region.SetTexture then region:SetTexture(nil) end
+	if region.SetAlpha then region:SetAlpha(0) end
 end
 
 --- A named region of a frame, by global name first and parentKey second,
@@ -239,7 +239,7 @@ function Chat:SkinTab(tab)
 		-- takes ownership of the tab's alpha outright: anything that tries to
 		-- lower it gets it put straight back.
 		if tab.SetAlpha and _G.hooksecurefunc then
-			pcall(hooksecurefunc, tab, "SetAlpha", function(t, a)
+			hooksecurefunc(tab, "SetAlpha", function(t, a)
 				if t._alphaLock or not Chat.enabled then return end
 				if a ~= 1 then
 					t._alphaLock = true
@@ -251,7 +251,7 @@ function Chat:SkinTab(tab)
 	end
 
 	-- A fade already in flight would keep setting alpha behind the hook.
-	if _G.UIFrameFadeRemoveFrame then pcall(_G.UIFrameFadeRemoveFrame, tab) end
+	if _G.UIFrameFadeRemoveFrame then _G.UIFrameFadeRemoveFrame(tab) end
 	tab:SetAlpha(1)
 
 	-- EVERY TEXTURE ON THE TAB, not a list of the ones we know the names of.
@@ -271,16 +271,10 @@ function Chat:SkinTab(tab)
 	-- every dock update, so a blanket sweep that did not know its own work
 	-- would erase the mark, its glow and the wash on the second call - the tab
 	-- would light once and never again.
-	if tab.GetRegions then
-		local ok, regions = pcall(function() return { tab:GetRegions() } end)
-		if ok then
-			for _, r in ipairs(regions) do
-				if r and r ~= tab.__aetherMark and r ~= tab.__aetherMarkGlow
-					and r ~= tab.__aetherWash
-					and r.GetObjectType and r:GetObjectType() == "Texture" then
-					Kill(r)
-				end
-			end
+	for _, r in ipairs(A.Regions(tab)) do
+		if r ~= tab.__aetherMark and r ~= tab.__aetherMarkGlow and r ~= tab.__aetherWash
+			and r:GetObjectType() == "Texture" then
+			Kill(r)
 		end
 	end
 
@@ -331,13 +325,13 @@ local function SelectedChatID(dock)
 
 	local sel = dock.selected
 	if _G.FCFDock_GetSelectedWindow then
-		local ok, w = pcall(_G.FCFDock_GetSelectedWindow, dock)
-		if ok and w ~= nil then sel = w end
+		local w = _G.FCFDock_GetSelectedWindow(dock)
+		if w ~= nil then sel = w end
 	end
 
 	if type(sel) == "table" and sel.GetID then
-		local ok, id = pcall(sel.GetID, sel)
-		if ok and type(id) == "number" then return id end
+		local id = sel:GetID()
+		if type(id) == "number" then return id end
 	end
 	if type(sel) == "number" then return sel end
 	return nil
@@ -457,8 +451,7 @@ end
 local function IsPersonal(frame)
 	if not frame or not _G.ChatFrame_ContainsMessageGroup then return false end
 	for _, group in ipairs({ "WHISPER", "BN_WHISPER" }) do
-		local ok, yes = pcall(_G.ChatFrame_ContainsMessageGroup, frame, group)
-		if ok and yes then return true end
+		if _G.ChatFrame_ContainsMessageGroup(frame, group) then return true end
 	end
 	return false
 end
@@ -514,12 +507,16 @@ function Chat:SkinFrame(f)
 
 	-- Message fading is the client's own and separate from the frame artwork.
 	-- Both are ScrollingMessageFrame methods and both exist on Classic Era.
-	if f.SetFading then pcall(f.SetFading, f, cfg.fadeMessages == true) end
-	if f.SetTimeVisible then pcall(f.SetTimeVisible, f, cfg.timeVisible or 120) end
+	if f.SetFading then f:SetFading(cfg.fadeMessages == true) end
+	if f.SetTimeVisible then f:SetTimeVisible(cfg.timeVisible or 120) end
 
-	if f.SetClampRectInsets then pcall(f.SetClampRectInsets, f, 0, 0, 0, 0) end
-	if f.SetMaxResize then pcall(f.SetMaxResize, f, 2000, 2000) end
-	if f.SetMinResize then pcall(f.SetMinResize, f, 120, 40) end
+	if f.SetClampRectInsets then f:SetClampRectInsets(0, 0, 0, 0) end
+	-- SetResizeBounds replaced the pair on modern clients.
+	if f.SetResizeBounds then f:SetResizeBounds(120, 40, 2000, 2000)
+	else
+		if f.SetMaxResize then f:SetMaxResize(2000, 2000) end
+		if f.SetMinResize then f:SetMinResize(120, 40) end
+	end
 
 	self:SetFrameFont(f)
 	self:ParkButtons(f)
@@ -542,8 +539,8 @@ end
 function Chat:FontSize(f)
 	local size
 	if _G.FCF_GetChatWindowInfo and f and f.GetID then
-		local ok, _, s = pcall(_G.FCF_GetChatWindowInfo, f:GetID())
-		if ok and s and s > 0 then size = s end
+		local _, s = _G.FCF_GetChatWindowInfo(f:GetID())
+		if type(s) == "number" and s > 0 then size = s end
 	end
 	if not size and f and f.GetFont then size = select(2, f:GetFont()) end
 	return math.max(6, (size or 13) + (A.Config:Module("chat").fontDelta or 0))
@@ -566,10 +563,10 @@ end
 
 function Chat:SetFrameFont(f)
 	if not f or not f.SetFont then return end
-	pcall(f.SetFont, f, self:ChatFontPath(), self:FontSize(f), "")
+	f:SetFont(self:ChatFontPath(), self:FontSize(f), "")
 	if f.SetShadowColor then
-		pcall(f.SetShadowColor, f, 0, 0, 0, 0.6)
-		pcall(f.SetShadowOffset, f, 1, -1)
+		f:SetShadowColor(0, 0, 0, 0.6)
+		f:SetShadowOffset(1, -1)
 	end
 end
 
@@ -582,9 +579,9 @@ function Chat:ParkButtons(f)
 
 	local bf = f.buttonFrame or _G[(f:GetName() or "") .. "ButtonFrame"]
 	if bf then
-		if bf.SetClipsChildren then pcall(bf.SetClipsChildren, bf, true) end
-		pcall(bf.ClearAllPoints, bf)
-		pcall(bf.SetPoint, bf, "TOPLEFT", UIParent, "TOPLEFT", -10000, 0)
+		if bf.SetClipsChildren then bf:SetClipsChildren(true) end
+		bf:ClearAllPoints()
+		bf:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -10000, 0)
 	end
 
 	-- parentKey only; there is no global for this one
@@ -619,26 +616,18 @@ end
 --  which is the same rule as locking a LibDBIcon button through the library: the
 --  supported call knows about the parts of the record we do not.
 --
---  Guarded and pcalled. This is the same treatment FCF_SetLocked gets a few
---  lines below, for the same reason - a client without it should cost us the
---  handshake, not the drag.
+--  A client without it costs us the handshake, not the drag.
 local function SaveToBlizzard(f)
 	if not f or not f.GetID then return end
 	if not _G.FCF_SavePositionAndDimensions then return end
 
-	-- pcall, and NOT a docked check.
-	--
-	-- The obvious reading of the crash report was "never call this on a docked
-	-- frame", and that is wrong here: ChatFrame1 is itself docked in the default
-	-- layout, so the guard would switch off the handshake in the only case it
-	-- exists for. The crash was Blizzard's OWN handler running on ChatFrame2 -
-	-- a window we should never have been showing a grip on - and it is fixed by
-	-- not showing those grips, which is where the fix belongs.
-	--
-	-- If the client cannot save a docked window's position, this quietly does
-	-- nothing, which is what it did before and no worse. What actually holds our
-	-- position is the hook on FCF_RestorePositionAndDimensions.
-	pcall(_G.FCF_SavePositionAndDimensions, f)
+	-- NOT a docked check: ChatFrame1 is itself docked in the default layout, so
+	-- that guard would switch off the handshake in the only case it exists for.
+	-- (The old crash was Blizzard's handler on ChatFrame2's grip, fixed by not
+	-- showing those grips.) Blizzard's save does arithmetic on GetLeft and
+	-- GetBottom (FloatingChatFrame.lua:1026), so a frame with no rect yet waits.
+	if not (f:GetLeft() and f:GetBottom()) then return end
+	_G.FCF_SavePositionAndDimensions(f)
 end
 
 -- ---------------------------------------------------------------------------
@@ -681,8 +670,8 @@ end
 --  the function we hooked, not the one that called it.
 local function Culprit()
 	if type(_G.debugstack) ~= "function" then return "?" end
-	local ok, s = pcall(_G.debugstack, 2, 10, 0)
-	if not ok or type(s) ~= "string" then return "?" end
+	local s = _G.debugstack(2, 10, 0)
+	if type(s) ~= "string" then return "?" end
 
 	for line in s:gmatch("[^\r\n]+") do
 		local trimmed = line:gsub("^%s+", "")
@@ -774,10 +763,10 @@ function Chat:RestoreSize(f)
 		and math.abs((f:GetHeight() or 0) - h) < 0.5 then
 		return false                       -- already right; do not churn the dock
 	end
-	pcall(f.SetSize, f, w, h)
+	f:SetSize(w, h)
 	-- The dock has to be told, or it puts its own answer back at the next thing
 	-- that makes it think - which is the same reason the drag itself calls this.
-	if _G.FCF_DockUpdate then pcall(_G.FCF_DockUpdate) end
+	if _G.FCF_DockUpdate then _G.FCF_DockUpdate() end
 	self:AnchorPanel()
 	return true
 end
@@ -850,14 +839,14 @@ function Chat:BuildGrip(f)
 		-- The corner is dragged; the TOPLEFT stays where the dock put it.
 		local w = math.max(MIN_W, g._w0 + (mx - g._x0))
 		local h = math.max(MIN_H, g._h0 - (my - g._y0))
-		pcall(cf.SetSize, cf, w, h)
+		cf:SetSize(w, h)
 		Chat:AnchorPanel()
 	end
 
 	local function Start()
 		local cf = g._frame
 		if not cf or InCombatLockdown() then return end
-		if cf.SetResizable then pcall(cf.SetResizable, cf, true) end
+		if cf.SetResizable then cf:SetResizable(true) end
 		local mx, my = GetCursorPosition()
 		local fs = cf:GetEffectiveScale() or 1
 		if fs <= 0 then return end
@@ -876,14 +865,13 @@ function Chat:BuildGrip(f)
 
 		-- The dock owns the layout of every window docked into it, so a size we
 		-- set behind its back lasts until the next thing that makes it think.
-		if _G.FCF_DockUpdate then pcall(_G.FCF_DockUpdate) end
+		if _G.FCF_DockUpdate then _G.FCF_DockUpdate() end
 
 		-- Dimensions, not position: a docked window has no position of its own,
 		-- which is the call that was erroring. This one takes the numbers we
 		-- already have.
 		if _G.SetChatWindowSavedDimensions then
-			pcall(_G.SetChatWindowSavedDimensions, cf:GetID(),
-				cf:GetWidth(), cf:GetHeight())
+			_G.SetChatWindowSavedDimensions(cf:GetID(), cf:GetWidth(), cf:GetHeight())
 		end
 
 		-- ...and OUR own copy, which is the one that survives.
@@ -1017,9 +1005,9 @@ end
 function Chat:SetUnlocked(f)
 	local cfg = A.Config:Module("chat")
 	if not _G.FCF_SetLocked or not f.GetID then return end
-	pcall(_G.FCF_SetLocked, f, cfg.unlocked == false)
-	if f.SetResizable then pcall(f.SetResizable, f, cfg.resizable ~= false) end
-	if f.SetMovable then pcall(f.SetMovable, f, cfg.unlocked ~= false) end
+	_G.FCF_SetLocked(f, cfg.unlocked == false)
+	if f.SetResizable then f:SetResizable(cfg.resizable ~= false) end
+	if f.SetMovable then f:SetMovable(cfg.unlocked ~= false) end
 
 	-- FCF_SetLocked is what SHOWS Blizzard's resize button, and on a docked
 	-- window that button is broken by Blizzard's own code: its OnMouseUp calls
@@ -1033,8 +1021,8 @@ function Chat:SetUnlocked(f)
 	-- keeps its own, where it works and where our panel is not drawn anyway.
 	local bz = f.ResizeButton or _G[(f:GetName() or "") .. "ResizeButton"]
 	if bz and f.isDocked then
-		pcall(bz.Hide, bz)
-		pcall(bz.EnableMouse, bz, false)
+		bz:Hide()
+		bz:EnableMouse(false)
 	end
 end
 
@@ -1053,15 +1041,8 @@ function Chat:SkinEditBox(f)
 	-- the same lesson the minimap buttons taught: matching by name can never
 	-- cover "whatever this template happens to ship". FontStrings are left alone
 	-- here and dealt with below, because one of them is the text you are typing.
-	if eb.GetRegions then
-		local ok, regions = pcall(function() return { eb:GetRegions() } end)
-		if ok then
-			for _, r in ipairs(regions) do
-				if r and r.GetObjectType and r:GetObjectType() == "Texture" then
-					Kill(r)
-				end
-			end
-		end
+	for _, r in ipairs(A.Regions(eb)) do
+		if r:GetObjectType() == "Texture" then Kill(r) end
 	end
 	for _, suffix in ipairs({ "Left", "Right", "Mid",
 		"FocusLeft", "FocusRight", "FocusMid" }) do
@@ -1080,15 +1061,10 @@ function Chat:SkinEditBox(f)
 	local lang = eb.language or (name and _G[name .. "Language"])
 	if lang then
 		Kill(lang)
-		if lang.GetRegions then
-			local ok, regions = pcall(function() return { lang:GetRegions() } end)
-			if ok then
-				for _, r in ipairs(regions) do
-					if r and r.GetObjectType and r:GetObjectType() == "FontString" then
-						pcall(r.SetText, r, "")
-						pcall(r.SetAlpha, r, 0)
-					end
-				end
+		for _, r in ipairs(A.Regions(lang)) do
+			if r:GetObjectType() == "FontString" then
+				r:SetText("")
+				r:SetAlpha(0)
 			end
 		end
 	end
@@ -1097,7 +1073,7 @@ function Chat:SkinEditBox(f)
 	-- a metatable, this is the one that runs.
 	if not eb._headerHooked and type(eb.UpdateHeader) == "function" then
 		eb._headerHooked = true
-		pcall(hooksecurefunc, eb, "UpdateHeader", function(self)
+		hooksecurefunc(eb, "UpdateHeader", function(self)
 			if not Chat.enabled then return end
 			Chat:StripNative(self)
 			Chat:UpdateEditBox(self)
@@ -1109,7 +1085,7 @@ function Chat:SkinEditBox(f)
 	-- instead of leaving the previous channel badge on screen.
 	if not eb._chatTypeHooked and eb.SetAttribute and _G.hooksecurefunc then
 		eb._chatTypeHooked = true
-		pcall(hooksecurefunc, eb, "SetAttribute", function(self, key)
+		hooksecurefunc(eb, "SetAttribute", function(self, key)
 			if Chat.enabled and (key == "chatType" or key == "stickyType") then
 				Chat:UpdateEditBox(self)
 			end
@@ -1223,7 +1199,7 @@ function Chat:AnchorEditBox(eb)
 	eb:ClearAllPoints()
 	eb:SetPoint("RIGHT", anchor, "RIGHT", -SEND_W, 0)
 	eb:SetHeight(EDIT_H)
-	if eb.SetTextInsets then pcall(eb.SetTextInsets, eb, 0, 0, 0, 0) end
+	if eb.SetTextInsets then eb:SetTextInsets(0, 0, 0, 0) end
 	-- The left edge follows the label, so it moves when the label does. Done in
 	-- UpdateEditBox because the label's width is only known once it has text.
 	self:UpdateEditBox(eb)
@@ -1263,34 +1239,23 @@ end
 local function SweepMissingGlobals(frame, depth)
 	if not frame or (depth or 0) > 2 then return end
 
-	if frame.GetRegions then
-		local ok, regions = pcall(function() return { frame:GetRegions() } end)
-		if ok then
-			for _, r in ipairs(regions) do
-				-- Named only. `ChatFrameEditBox.xml:99` is a bare
-				-- `<FontString inherits="ChatFontNormal"/>` sitting directly in
-				-- the EditBox element, and that anonymous one is not decoration -
-				-- it is the widget that draws the text you are typing. Blanking
-				-- every FontString on the box made typing invisible, which is a
-				-- far worse bug than the one it was chasing. Everything we
-				-- actually want gone is named.
-				if r and r.GetObjectType and r:GetObjectType() == "FontString"
-					and r.GetName and r:GetName()
-					and LooksLikeAMissingGlobal(r.GetText and r:GetText()) then
-					pcall(r.SetText, r, "")
-					pcall(r.SetAlpha, r, 0)
-				end
-			end
+	for _, r in ipairs(A.Regions(frame)) do
+		-- Named only. `ChatFrameEditBox.xml:99` is a bare
+		-- `<FontString inherits="ChatFontNormal"/>` sitting directly in
+		-- the EditBox element, and that anonymous one is not decoration -
+		-- it is the widget that draws the text you are typing. Blanking
+		-- every FontString on the box made typing invisible, which is a
+		-- far worse bug than the one it was chasing. Everything we
+		-- actually want gone is named.
+		if r:GetObjectType() == "FontString" and r:GetName()
+			and LooksLikeAMissingGlobal(r:GetText()) then
+			r:SetText("")
+			r:SetAlpha(0)
 		end
 	end
 
-	if frame.GetChildren then
-		local ok, kids = pcall(function() return { frame:GetChildren() } end)
-		if ok then
-			for _, kid in ipairs(kids) do
-				SweepMissingGlobals(kid, (depth or 0) + 1)
-			end
-		end
+	for _, kid in ipairs(A.Children(frame)) do
+		SweepMissingGlobals(kid, (depth or 0) + 1)
 	end
 end
 
@@ -1311,7 +1276,7 @@ end
 local function UnstickVoiceText(eb)
 	if eb._unsticking then return end
 
-	local kind = (eb.GetChatType and select(2, pcall(eb.GetChatType, eb)))
+	local kind = (eb.GetChatType and eb:GetChatType())
 		or (eb.GetAttribute and eb:GetAttribute("chatType"))
 	if kind ~= "VOICE_TEXT" then return end
 
@@ -1320,11 +1285,11 @@ local function UnstickVoiceText(eb)
 	if _G.VoiceTranscription_GetChatTypeAndInfo then return end
 
 	eb._unsticking = true
-	if eb.SetChatType then pcall(eb.SetChatType, eb, "SAY") end
-	if eb.SetStickyType then pcall(eb.SetStickyType, eb, "SAY") end
+	if eb.SetChatType then eb:SetChatType("SAY") end
+	if eb.SetStickyType then eb:SetStickyType("SAY") end
 	if eb.SetAttribute then
-		pcall(eb.SetAttribute, eb, "chatType", "SAY")
-		pcall(eb.SetAttribute, eb, "stickyType", "SAY")
+		eb:SetAttribute("chatType", "SAY")
+		eb:SetAttribute("stickyType", "SAY")
 	end
 	eb._unsticking = false
 end
@@ -1335,9 +1300,9 @@ end
 local function SilenceNativeText(fs)
 	if not fs or fs._aetherSilencing then return end
 	fs._aetherSilencing = true
-	pcall(fs.SetText, fs, "")
-	pcall(fs.SetAlpha, fs, 0)
-	if fs.SetWidth then pcall(fs.SetWidth, fs, 0.001) end
+	fs:SetText("")
+	fs:SetAlpha(0)
+	if fs.SetWidth then fs:SetWidth(0.001) end
 	fs._aetherSilencing = false
 end
 
@@ -1366,7 +1331,7 @@ function Chat:StripNative(eb)
 			-- covering for and could only catch three times a second.
 			if not fs._aetherSilenceHooked and fs.SetText and _G.hooksecurefunc then
 				fs._aetherSilenceHooked = true
-				pcall(hooksecurefunc, fs, "SetText", function(fontString)
+				hooksecurefunc(fs, "SetText", function(fontString)
 					if not Chat.enabled then return end
 					SilenceNativeText(fontString)
 					Chat:UpdateEditBox(eb)
@@ -1375,7 +1340,7 @@ function Chat:StripNative(eb)
 			SilenceNativeText(fs)
 		end
 	end
-	if eb.SetTextInsets then pcall(eb.SetTextInsets, eb, 0, 0, 0, 0) end
+	if eb.SetTextInsets then eb:SetTextInsets(0, 0, 0, 0) end
 end
 
 --- Colours for the edit box capsule.
@@ -1416,8 +1381,8 @@ function Chat:StyleEditBox(eb)
 	-- The same face and the same size as the messages above it. Media:SetFont
 	-- would have used the role's own 12 and left you typing at one size and
 	-- reading it back at another.
-	if eb.SetFont then pcall(eb.SetFont, eb, Chat:ChatFontPath(), Chat:FontSize(f), "") end
-	if eb.SetTextColor then pcall(eb.SetTextColor, eb, c.text[1], c.text[2], c.text[3], 1) end
+	if eb.SetFont then eb:SetFont(Chat:ChatFontPath(), Chat:FontSize(f), "") end
+	if eb.SetTextColor then eb:SetTextColor(c.text[1], c.text[2], c.text[3], 1) end
 end
 
 --- The channel you are typing into, as a word.
@@ -1430,8 +1395,8 @@ local function ChannelLabel(eb)
 
 	if kind == "CHANNEL" and _G.GetChannelName then
 		local target = eb:GetAttribute("channelTarget")
-		local ok, _, name = pcall(_G.GetChannelName, target or 0)
-		if ok and name and name ~= "" then return name end
+		local _, name = _G.GetChannelName(target or 0)
+		if type(name) == "string" and name ~= "" then return name end
 	end
 	if kind == "WHISPER" then
 		local target = eb:GetAttribute("tellTarget")
@@ -1701,8 +1666,9 @@ local function ClassHex(guid)
 	if not guid or guid == "" or type(_G.GetPlayerInfoByGUID) ~= "function" then
 		return nil
 	end
-	local ok, _, class = pcall(_G.GetPlayerInfoByGUID, guid)
-	if not ok or type(class) ~= "string" then return nil end
+	if A.IsSecret(guid) then return nil end
+	local _, class = _G.GetPlayerInfoByGUID(guid)
+	if type(class) ~= "string" or A.IsSecret(class) then return nil end
 	local colors = _G.CUSTOM_CLASS_COLORS or _G.RAID_CLASS_COLORS
 	local c = colors and colors[class]
 	if not c or not c.r then return nil end
@@ -1802,7 +1768,7 @@ function Chat:MarkupSupport()
 	if not fs then
 		fs = UIParent:CreateFontString(nil, "BACKGROUND")
 		if not fs then self._markup = false return false end
-		pcall(fs.SetFont, fs, Media.font.regular, 12, "")
+		fs:SetFont(Media.font.regular, 12, "")
 		fs:Hide()
 		self._probe = fs
 	end
@@ -2148,9 +2114,8 @@ function Chat:InstallLineFilters()
 	-- cvar is set. There has never been a sender-name filter under an old name
 	-- to fall back to anyway - this API is newer than the deprecation layer.
 	if U and type(U.AddSenderNameFilter) == "function" then
-		if pcall(U.AddSenderNameFilter, SenderNameFilter) then
-			self._senderFilter = true
-		end
+		U.AddSenderNameFilter(SenderNameFilter)
+		self._senderFilter = true
 	end
 
 	self._lineFilters = true
@@ -2159,7 +2124,7 @@ end
 function Chat:RemoveLineFilters()
 	local U = _G.ChatFrameUtil
 	if self._senderFilter and U and type(U.RemoveSenderNameFilter) == "function" then
-		pcall(U.RemoveSenderNameFilter, SenderNameFilter)
+		U.RemoveSenderNameFilter(SenderNameFilter)
 	end
 	self._senderFilter, self._lineFilters = nil, nil
 end
@@ -2181,10 +2146,10 @@ local WHISPER_GROUPS = { "WHISPER", "BN_WHISPER" }
 local function Group(frame, action, group)
 	if not frame then return false end
 	local method = frame[action]
-	if type(method) == "function" and pcall(method, frame, group) then return true end
-	local global = _G["ChatFrame_" .. action]
-	if type(global) == "function" then return (pcall(global, frame, group)) end
-	return false
+	if type(method) ~= "function" then method = _G["ChatFrame_" .. action] end
+	if type(method) ~= "function" then return false end
+	method(frame, group)
+	return true
 end
 
 function Chat:WhisperFrame()
@@ -2229,11 +2194,9 @@ function Chat:SetWhisperTab(on)
 			-- noDefaultChannels. Without it the new window subscribes to SAY,
 			-- YELL, GUILD, PARTY and CHANNEL as well, which is a second general
 			-- window rather than a whispers tab.
-			local ok, f = pcall(_G.FCF_OpenNewWindow, name, true)
-			if not ok or not f then
-				A:Print(type(f) == "string"
-					and A.F(L.chat.set_whisper_tab.could_open_new_chat, f)
-					or L.chat.set_whisper_tab.could_open_new_chat2)
+			local f = _G.FCF_OpenNewWindow(name, true)
+			if not f then
+				A:Print(L.chat.set_whisper_tab.could_open_new_chat2)
 				return false
 			end
 			frame = f
@@ -2416,10 +2379,8 @@ local function InstallHooks()
 		end)
 	end
 	if _G.EventRegistry and _G.EventRegistry.RegisterCallback then
-		pcall(function()
-			_G.EventRegistry:RegisterCallback("ChatFrame.OnEditBoxFocusGained",
-				function(_, eb) if live() then Chat:StripNative(eb) end end, Chat)
-		end)
+		_G.EventRegistry:RegisterCallback("ChatFrame.OnEditBoxFocusGained",
+			function(_, eb) if live() then Chat:StripNative(eb) end end, Chat)
 	end
 	if _G.FCF_FadeInChatFrame then
 		hooksecurefunc("FCF_FadeInChatFrame", function(f)
@@ -2484,31 +2445,24 @@ function Chat:Diagnose()
 
 	local function walk(frame, depth, path)
 		if not frame or depth > 3 then return end
-		local ok, regions = pcall(function() return { frame:GetRegions() } end)
-		if ok then
-			for _, r in ipairs(regions) do
-				if r and r.GetObjectType and r:GetObjectType() == "FontString" then
-					local txt = r.GetText and r:GetText()
-					if txt and txt ~= "" then
-						-- Effective visibility, not IsShown. IsShown is per-object:
-						-- a FontString on a hidden parent still reports true, which
-						-- made the last dump impossible to read.
-						local visible = r.IsVisible and r:IsVisible()
-						DEFAULT_CHAT_FRAME:AddMessage(string.format(
-							"   %s%s  " .. A.Val("'%s'") .. "  alpha=%.2f %s",
-							string.rep("  ", depth), path,
-							tostring(txt), r:GetAlpha() or 1,
-							visible and A.Bad(L.chat.diagnose.screen) or A.Good("not drawn")))
-					end
+		for _, r in ipairs(A.Regions(frame)) do
+			if r:GetObjectType() == "FontString" then
+				local txt = r:GetText()
+				if txt and not A.IsSecret(txt) and txt ~= "" then
+					-- Effective visibility, not IsShown. IsShown is per-object:
+					-- a FontString on a hidden parent still reports true, which
+					-- made the last dump impossible to read.
+					local visible = r:IsVisible()
+					DEFAULT_CHAT_FRAME:AddMessage(string.format(
+						"   %s%s  " .. A.Val("'%s'") .. "  alpha=%.2f %s",
+						string.rep("  ", depth), path,
+						tostring(txt), r:GetAlpha() or 1,
+						visible and A.Bad(L.chat.diagnose.screen) or A.Good("not drawn")))
 				end
 			end
 		end
-		local ok2, kids = pcall(function() return { frame:GetChildren() } end)
-		if ok2 then
-			for i, kid in ipairs(kids) do
-				walk(kid, depth + 1,
-					tostring(kid.GetName and kid:GetName() or ("child " .. i)))
-			end
+		for i, kid in ipairs(A.Children(frame)) do
+			walk(kid, depth + 1, tostring(kid:GetName() or ("child " .. i)))
 		end
 	end
 

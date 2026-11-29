@@ -146,8 +146,6 @@ L["chat.on_disable.chat_skin_off_s"] =
 
 L["chat.set_whisper_tab.client_has_s_whispers"] =
 	"this client has no %s - no whispers tab."
-L["chat.set_whisper_tab.could_open_new_chat"] =
-	"could not open a new chat window: %s"
 L["chat.set_whisper_tab.could_open_new_chat2"] =
 	"could not open a new chat window."
 L["chat.set_whisper_tab.whispers_back_main_window"] =
