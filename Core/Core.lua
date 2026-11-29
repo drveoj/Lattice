@@ -151,6 +151,14 @@ function A.Children(frame) return Collect(frame, "GetChildren") end
 --- Every region (textures, font strings), in a table. Same contract.
 function A.Regions(frame) return Collect(frame, "GetRegions") end
 
+--- Does this client ship a template? CreateFrame throws on one it lacks.
+--  A client with no C_XMLUtil is trusted.
+function A.HasTemplate(name)
+	local X = _G.C_XMLUtil
+	if not (X and X.GetTemplateInfo) then return true end
+	return X.GetTemplateInfo(name) ~= nil
+end
+
 -- ---------------------------------------------------------------------------
 -- reading the quest log
 --

@@ -208,8 +208,8 @@ end
 --  character who has bought none - which is where every new one starts.
 local function OwnedTabs()
 	if not TABS then return {} end
-	local ok, ids = pcall(CB.FetchPurchasedBankTabIDs, CHAR_BANK)
-	return (ok and type(ids) == "table") and ids or {}
+	local ids = CB.FetchPurchasedBankTabIDs(CHAR_BANK)
+	return type(ids) == "table" and ids or {}
 end
 
 local function BankBags()
@@ -227,7 +227,7 @@ end
 --  the global, and Forever has no global.
 local function CloseBankSession()
 	local close = (CB and CB.CloseBankFrame) or _G.CloseBankFrame
-	if close then pcall(close) end
+	if close then close() end
 end
 
 local function HasKeyring()
@@ -244,8 +244,7 @@ end
 local function SlotsIn(bag)
 	if bag == KEYRING then return KeyringSize() end
 	if not GetNumSlots then return 0 end
-	local ok, n = pcall(GetNumSlots, bag)
-	return (ok and tonumber(n)) or 0
+	return tonumber(GetNumSlots(bag)) or 0
 end
 
 -- ---------------------------------------------------------------------------
@@ -311,8 +310,8 @@ end
 --  is the canonical way to ask it - there is no GetContainerFamily.
 local function BagFamily(bag)
 	if not GetNumFreeSlots then return 0 end
-	local ok, _, family = pcall(GetNumFreeSlots, bag)
-	return (ok and tonumber(family)) or 0
+	local _, family = GetNumFreeSlots(bag)
+	return tonumber(family) or 0
 end
 
 --- The one call that answers everything about a slot.
@@ -325,9 +324,7 @@ end
 --  makes no GetItemInfo call at all and never waits on the cache.
 local function SlotInfo(bag, slot)
 	if not GetItemInfoAt then return nil end
-	local ok, info = pcall(GetItemInfoAt, bag, slot)
-	if not ok then return nil end
-	return info
+	return GetItemInfoAt(bag, slot)
 end
 
 -- ---------------------------------------------------------------------------
@@ -395,8 +392,8 @@ local function ClassOf(itemID)
 	local cached = itemClass[itemID]
 	if cached then return cached[1], cached[2], cached[3] end
 	if not ItemInfoInstant then return nil end
-	local ok, _, _, _, equipLoc, _, classID, subclassID = pcall(ItemInfoInstant, itemID)
-	if not ok or classID == nil then return nil end
+	local _, _, _, equipLoc, _, classID, subclassID = ItemInfoInstant(itemID)
+	if classID == nil then return nil end
 	itemClass[itemID] = { classID, subclassID, equipLoc }
 	return classID, subclassID, equipLoc
 end
@@ -410,8 +407,8 @@ local function CategoryOf(info, bag, slot)
 	if info.quality == 0 then return "junk" end
 
 	if GetQuestInfoAt then
-		local ok, q = pcall(GetQuestInfoAt, bag, slot)
-		if ok and q and (q.isQuestItem or q.questID) then return "quest" end
+		local q = GetQuestInfoAt(bag, slot)
+		if type(q) == "table" and (q.isQuestItem or q.questID) then return "quest" end
 	end
 
 	local classID = ClassOf(info.itemID)
@@ -532,8 +529,10 @@ local function BuildItemButton(proxy, bag, slot, size)
 	-- plain button so the module still builds and still draws; it loses the
 	-- click behaviour, which is visible and reportable, rather than throwing at
 	-- load and taking the whole addon down.
-	local ok, b = pcall(CreateFrame, "ItemButton", name, proxy, "ContainerFrameItemButtonTemplate")
-	if not ok or not b then
+	local b
+	if A.HasTemplate("ContainerFrameItemButtonTemplate") then
+		b = CreateFrame("ItemButton", name, proxy, "ContainerFrameItemButtonTemplate")
+	else
 		b = CreateFrame("Button", name, proxy)
 		b.__aetherPlain = true
 	end
@@ -559,25 +558,25 @@ local function BuildItemButton(proxy, bag, slot, size)
 		"BagStaticBottomBorder", "flash" }) do
 		local r = _G[name .. key] or b[key]
 		if type(r) == "table" and r.Hide and r.SetAlpha then
-			pcall(r.SetAlpha, r, 0)
-			pcall(r.Hide, r)
+			r:SetAlpha(0)
+			r:Hide()
 		end
 	end
 	if b.SetNormalTexture then
 		-- SetNormalTexture(nil) THROWS on this client; ClearNormalTexture is what
 		-- Blizzard's own Era quest log uses.
-		if b.ClearNormalTexture then pcall(b.ClearNormalTexture, b)
-		else pcall(b.SetNormalTexture, b, "") end
+		if b.ClearNormalTexture then b:ClearNormalTexture()
+		else b:SetNormalTexture("") end
 	end
-	if b.SetPushedTexture then pcall(b.SetPushedTexture, b, "") end
+	if b.SetPushedTexture then b:SetPushedTexture("") end
 	-- ItemButtonTemplate's HighlightTexture is a bare <HighlightTexture> with
 	-- neither a name nor a parentKey, so no lookup above reaches it. Left in
 	-- place it composites Blizzard's square ADD hilite over the rounded glass.
 	if b.ClearHighlightTexture then
-		pcall(b.ClearHighlightTexture, b)
+		b:ClearHighlightTexture()
 	elseif b.GetHighlightTexture then
 		local h = b:GetHighlightTexture()
-		if h then pcall(h.SetTexture, h, nil) end
+		if h then h:SetTexture(nil) end
 	end
 
 	b._blizzCooldown = _G[name .. "Cooldown"] or b.Cooldown
@@ -605,8 +604,8 @@ local function BuildItemButton(proxy, bag, slot, size)
 	hl:SetAlpha(0.35)
 	b.hl = hl
 
-	if b.RegisterForClicks then pcall(b.RegisterForClicks, b, "LeftButtonUp", "RightButtonUp") end
-	if b.RegisterForDrag then pcall(b.RegisterForDrag, b, "LeftButton") end
+	b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	b:RegisterForDrag("LeftButton")
 
 	-- The bank's 24 GENERIC slots are the one container Blizzard's own
 	-- ContainerFrameItemButton_OnEnter gets wrong for us: it ends in
@@ -625,7 +624,7 @@ local function BuildItemButton(proxy, bag, slot, size)
 				and _G.BankButtonIDToInvSlotID(self:GetID())
 			if not invSlot then return end
 			_G.GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			pcall(_G.GameTooltip.SetInventoryItem, _G.GameTooltip, "player", invSlot)
+			_G.GameTooltip:SetInventoryItem("player", invSlot)
 			_G.GameTooltip:Show()
 		end
 
@@ -713,16 +712,16 @@ local function UpdateItemButton(b, cfg)
 	if info.isLocked then
 		b.icon:SetVertexColor(1, 1, 1, 1)
 		b:SetAlpha(0.35)
-		if b.icon.SetDesaturated then pcall(b.icon.SetDesaturated, b.icon, true) end
+		b.icon:SetDesaturated(true)
 	elseif isJunk then
 		local j = c.junkTint
 		b.icon:SetVertexColor(j[1], j[2], j[3], 1)
 		b:SetAlpha(j[4] or 0.42)
-		if b.icon.SetDesaturated then pcall(b.icon.SetDesaturated, b.icon, true) end
+		b.icon:SetDesaturated(true)
 	else
 		b.icon:SetVertexColor(1, 1, 1, 1)
 		b:SetAlpha(1)
-		if b.icon.SetDesaturated then pcall(b.icon.SetDesaturated, b.icon, false) end
+		b.icon:SetDesaturated(false)
 	end
 
 	-- Quality rim. `quality` is NILABLE on this build, so an unknown quality
@@ -747,8 +746,8 @@ local function UpdateItemButton(b, cfg)
 	-- Cooldown swipe, from the template's own frame. CooldownFrame_Set is
 	-- Blizzard's and handles the "no cooldown" case itself.
 	if b._blizzCooldown and GetCooldownAt and _G.CooldownFrame_Set then
-		local ok, s, d, e2 = pcall(GetCooldownAt, b.bag, b.slot)
-		if ok then pcall(_G.CooldownFrame_Set, b._blizzCooldown, s, d, e2) end
+		local s, d, e2 = GetCooldownAt(b.bag, b.slot)
+		_G.CooldownFrame_Set(b._blizzCooldown, s, d, e2)
 	end
 
 	return info
@@ -960,7 +959,7 @@ local function BuildSearch(frame)
 	handle:SetTexture(Media.texture.flat)
 	handle:SetSize(5, A:Px(2))
 	handle:SetPoint("CENTER", lens, "CENTER", 5, -5)
-	if handle.SetRotation then pcall(handle.SetRotation, handle, -0.785) end
+	handle:SetRotation(-0.785)
 	search.lensHandle = handle
 
 	local box = CreateFrame("EditBox", nil, search)
@@ -1119,18 +1118,18 @@ function WireBagTile(tile)
 	-- the NEXT one instead, which is exactly what it did in game, for 10g.
 	tile:SetScript("OnDragStart", function(self)
 		if self.invSlot and _G.PickupBagFromSlot then
-			pcall(_G.PickupBagFromSlot, self.invSlot)
+			_G.PickupBagFromSlot(self.invSlot)
 		end
 	end)
 
 	local function receive(self)
 		if not _G.CursorHasItem or not _G.CursorHasItem() then return end
 		if self.bag == BACKPACK then
-			if _G.PutItemInBackpack then pcall(_G.PutItemInBackpack) end
+			if _G.PutItemInBackpack then _G.PutItemInBackpack() end
 		elseif self.bag == KEYRING then
-			if _G.PutKeyInKeyRing then pcall(_G.PutKeyInKeyRing) end
+			if _G.PutKeyInKeyRing then _G.PutKeyInKeyRing() end
 		elseif self.invSlot and _G.PutItemInBag then
-			pcall(_G.PutItemInBag, self.invSlot)
+			_G.PutItemInBag(self.invSlot)
 		end
 	end
 
@@ -1161,7 +1160,7 @@ function WireBagTile(tile)
 		end
 		if not self.invSlot then return end
 		_G.GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		pcall(_G.GameTooltip.SetInventoryItem, _G.GameTooltip, "player", self.invSlot)
+		_G.GameTooltip:SetInventoryItem("player", self.invSlot)
 		_G.GameTooltip:AddLine(L.bags.fly.solo_hint, 0.6, 0.6, 0.6)
 		_G.GameTooltip:Show()
 	end)
@@ -1260,7 +1259,7 @@ local function BuildFlyout(frame)
 	local clip = CreateFrame("Frame", nil, frame)
 	clip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 0, -FLY_TOP + FLY_CLIP_PAD)
 	clip:SetSize(FLY_W + FLY_CLIP_PAD, FLY_CLIP_PAD * 2)
-	if clip.SetClipsChildren then pcall(clip.SetClipsChildren, clip, true) end
+	clip:SetClipsChildren(true)
 	frame.flyClip = clip
 
 	local fly = Glass.CreatePanel(clip, {
@@ -2052,12 +2051,7 @@ function Bags:SlotPriceText(index)
 	local owned = (_G.GetNumBankSlots and _G.GetNumBankSlots()) or 0
 	local cost
 	if _G.GetBankSlotCost then
-		local ok, v = pcall(_G.GetBankSlotCost, index - 1)
-		if ok then cost = v end
-		if not cost then
-			local ok2, v2 = pcall(_G.GetBankSlotCost)
-			if ok2 then cost = v2 end
-		end
+		cost = _G.GetBankSlotCost(index - 1) or _G.GetBankSlotCost()
 	end
 	return Bags:CostText(cost)
 end
@@ -2084,8 +2078,8 @@ end
 function Bags:RefreshTabFooter(frame)
 	local c = Palette.c
 	local foot = frame.foot
-	local ok, tabs = pcall(CB.FetchPurchasedBankTabData, CHAR_BANK)
-	if not ok or type(tabs) ~= "table" then tabs = {} end
+	local tabs = CB.FetchPurchasedBankTabData(CHAR_BANK)
+	if type(tabs) ~= "table" then tabs = {} end
 
 	local prev = nil
 	local function Place(tile)
@@ -2137,23 +2131,24 @@ function Bags:RefreshTabFooter(frame)
 	if not buy then
 		buy = BuildBagTile(foot, TILE, 9)
 		buy:EnableMouse(false)
-		-- The click is the template's. Without it there is no honest way to buy,
-		-- so the tile is drawn and does nothing rather than pretending.
-		local okB, hit = pcall(CreateFrame, "Button", nil, buy,
-			"BankPanelPurchaseButtonScriptTemplate")
-		if okB and hit then
-			hit:SetAllPoints(buy)
-			hit:SetFrameLevel(buy:GetFrameLevel() + 2)
-			hit:SetAttribute("overrideBankType", CHAR_BANK)
-			hit:HookScript("OnEnter", function(self)
-				_G.GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-				_G.GameTooltip:SetText(L.bags.tab_footer.buy_tab)
-				_G.GameTooltip:Show()
-			end)
-			hit:HookScript("OnLeave", function() _G.GameTooltip:Hide() end)
-			buy.hit = hit
-		end
 		foot.buy = buy
+	end
+	-- The click is the template's. Without it there is no honest way to buy,
+	-- so the tile is drawn and does nothing rather than pretending. It is
+	-- secure (SetAttribute below), so it is made outside a fight.
+	if not buy.hit and not InCombatLockdown()
+		and A.HasTemplate("BankPanelPurchaseButtonScriptTemplate") then
+		local hit = CreateFrame("Button", nil, buy, "BankPanelPurchaseButtonScriptTemplate")
+		hit:SetAllPoints(buy)
+		hit:SetFrameLevel(buy:GetFrameLevel() + 2)
+		hit:SetAttribute("overrideBankType", CHAR_BANK)
+		hit:HookScript("OnEnter", function(self)
+			_G.GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			_G.GameTooltip:SetText(L.bags.tab_footer.buy_tab)
+			_G.GameTooltip:Show()
+		end)
+		hit:HookScript("OnLeave", function() _G.GameTooltip:Hide() end)
+		buy.hit = hit
 	end
 	Place(buy)
 	buy.icon:Hide()
@@ -2355,13 +2350,11 @@ function Bags:HideBlizzard()
 			self.hideReport["ContainerFrame" .. i] = "forbidden"
 		else
 			f.__aetherSuppress = true
-			-- One pcall per call. Bundling them means a throw on the first
-			-- silently skips the rest and a frame stays on screen with no error.
-			pcall(f.UnregisterAllEvents, f)
-			pcall(f.Hide, f)
-			if f.HookScript and not f.__aetherBagsHooked then
+			f:UnregisterAllEvents()
+			f:Hide()
+			if not f.__aetherBagsHooked then
 				f.__aetherBagsHooked = true
-				pcall(f.HookScript, f, "OnShow", function(self2)
+				f:HookScript("OnShow", function(self2)
 					if self2.__aetherSuppress then self2:Hide() end
 				end)
 			end
@@ -2388,8 +2381,8 @@ function Bags:HideBlizzard()
 		if bank.GetScript and bank.__aetherOnHide == nil then
 			bank.__aetherOnHide = bank:GetScript("OnHide") or false
 		end
-		pcall(bank.SetScript, bank, "OnHide", nil)
-		pcall(bank.SetParent, bank, self.hidden)
+		bank:SetScript("OnHide", nil)
+		bank:SetParent(self.hidden)
 		self.hideReport["BankFrame"] = "parked"
 	else
 		self.hideReport["BankFrame"] = "absent"
@@ -2419,10 +2412,10 @@ function Bags:RestoreBlizzard()
 	local bank = _G.BankFrame
 	if bank and not (bank.IsForbidden and bank:IsForbidden()) then
 		if bank.__aetherOnHide ~= nil then
-			pcall(bank.SetScript, bank, "OnHide", bank.__aetherOnHide or nil)
+			bank:SetScript("OnHide", bank.__aetherOnHide or nil)
 			bank.__aetherOnHide = nil
 		end
-		pcall(bank.SetParent, bank, UIParent)
+		bank:SetParent(UIParent)
 	end
 
 	if self._panelWindow and _G.UIPanelWindows then
@@ -2709,7 +2702,7 @@ function Bags:StartSort(frame)
 	-- chains driving one run at double the rate the server will accept.
 	self.sorting = { kind = frame.kind, passes = 0, token = {} }
 	if _G.PlaySound and _G.SOUNDKIT and _G.SOUNDKIT.UI_BAG_SORTING_01 then
-		pcall(_G.PlaySound, _G.SOUNDKIT.UI_BAG_SORTING_01)
+		_G.PlaySound(_G.SOUNDKIT.UI_BAG_SORTING_01)
 	end
 	self:SortPass()
 end
@@ -2757,8 +2750,8 @@ function Bags:SortPass(token)
 			if info and info.itemID and not info.isLocked then
 				local maxStack
 				if ItemInfo then
-					local ok, _, _, _, _, _, _, _, stack = pcall(ItemInfo, info.itemID)
-					if ok then maxStack = tonumber(stack) end
+						local _, _, _, _, _, _, _, stack = ItemInfo(info.itemID)
+					maxStack = tonumber(stack)
 				end
 				if maxStack and maxStack > 1 and (info.stackCount or 1) < maxStack then
 					local key = info.itemID
@@ -2793,16 +2786,16 @@ function Bags:SortPass(token)
 				-- reaching for and pick up what was there instead. Nothing is
 				-- destroyed, but items land in slots nobody chose, which is
 				-- precisely the reordering this routine promises not to do.
-				if _G.ClearCursor then pcall(_G.ClearCursor) end
-				pcall(PickupItemAt, from.bag, from.slot)
-				pcall(PickupItemAt, target.bag, target.slot)
+				if _G.ClearCursor then _G.ClearCursor() end
+				PickupItemAt(from.bag, from.slot)
+				PickupItemAt(target.bag, target.slot)
 				target.count = math.min(target.max, target.count + from.count)
 				moved = true
 			end
 		end
 	end
 
-	if _G.ClearCursor then pcall(_G.ClearCursor) end
+	if _G.ClearCursor then _G.ClearCursor() end
 
 	if moved then
 		if _G.C_Timer and _G.C_Timer.After then
@@ -2842,15 +2835,15 @@ function Bags:JunkList()
 			-- get back without hunting the mob again.
 			local quest = false
 			if info and GetQuestInfoAt then
-				local ok, q = pcall(GetQuestInfoAt, bag, slot)
-				quest = ok and q and (q.isQuestItem or q.questID) and true or false
+				local q = GetQuestInfoAt(bag, slot)
+				quest = type(q) == "table" and (q.isQuestItem or q.questID) and true or false
 			end
 			if info and info.quality == 0 and not info.hasNoValue and info.itemID
 				and not quest then
 				local worth = 0
 				if ItemInfo then
-					local ok, _, _, _, _, _, _, _, _, _, _, price = pcall(ItemInfo, info.itemID)
-					if ok and tonumber(price) then
+					local _, _, _, _, _, _, _, _, _, _, price = ItemInfo(info.itemID)
+					if tonumber(price) then
 						worth = tonumber(price) * (info.stackCount or 1)
 					end
 				end
@@ -2912,13 +2905,13 @@ function Bags:SellStep()
 	local info = SlotInfo(entry.bag, entry.slot)
 	local stillQuest = false
 	if info and GetQuestInfoAt then
-		local ok, q = pcall(GetQuestInfoAt, entry.bag, entry.slot)
-		stillQuest = ok and q and (q.isQuestItem or q.questID) and true or false
+		local q = GetQuestInfoAt(entry.bag, entry.slot)
+		stillQuest = type(q) == "table" and (q.isQuestItem or q.questID) and true or false
 	end
 
 	if info and info.itemID == entry.itemID and info.quality == 0
 		and not info.hasNoValue and not stillQuest then
-		pcall(UseItemAt, entry.bag, entry.slot)
+		UseItemAt(entry.bag, entry.slot)
 		s.sold = s.sold + 1
 		s.earned = s.earned + (entry.worth or 0)
 	end
@@ -2965,8 +2958,7 @@ function Bags.QuestDone(questID)
 	local fn = (_G.C_QuestLog and _G.C_QuestLog.IsQuestFlaggedCompleted)
 		or _G.IsQuestFlaggedCompleted
 	if not (fn and questID) then return false end
-	local ok, done = pcall(fn, questID)
-	return ok and done and true or false
+	return fn(questID) and true or false
 end
 
 --- Every objective line of every quest in the log, lowercased, for asking
@@ -3009,8 +3001,7 @@ function Bags:RoomCandidates(opts)
 				and info.quality and info.quality <= 2 then
 				local q
 				if GetQuestInfoAt then
-					local ok, r = pcall(GetQuestInfoAt, bag, slot)
-					if ok then q = r end
+					q = GetQuestInfoAt(bag, slot)
 				end
 				local name = info.itemName
 					or (info.hyperlink and info.hyperlink:match("|h%[(.-)%]|h"))
@@ -3035,8 +3026,8 @@ function Bags:RoomCandidates(opts)
 				if tier then
 					local price = 0
 					if ItemInfo then
-						local ok, _, _, _, _, _, _, _, _, _, _, p = pcall(ItemInfo, id)
-						if ok then price = tonumber(p) or 0 end
+						local _, _, _, _, _, _, _, _, _, _, p = ItemInfo(id)
+						price = tonumber(p) or 0
 					end
 					out[#out + 1] = { bag = bag, slot = slot, itemID = id,
 						link = info.hyperlink, count = info.stackCount or 1,
@@ -3070,13 +3061,13 @@ function Bags:ClearSlot(e)
 
 	if _G.MerchantFrame and _G.MerchantFrame:IsShown() and UseItemAt
 		and not info.hasNoValue then
-		pcall(UseItemAt, e.bag, e.slot)
+		UseItemAt(e.bag, e.slot)
 		return "sold"
 	end
 
 	if not (PickupItemAt and _G.DeleteCursorItem and _G.GetCursorInfo) then return nil end
 	if _G.GetCursorInfo() ~= nil then return nil end
-	pcall(PickupItemAt, e.bag, e.slot)
+	PickupItemAt(e.bag, e.slot)
 	local kind, id = _G.GetCursorInfo()
 	if kind ~= "item" or id ~= e.itemID then
 		if _G.ClearCursor then _G.ClearCursor() end
@@ -3172,8 +3163,7 @@ function Bags:AskBuyBankSlot()
 	local money = (_G.GetMoney and _G.GetMoney()) or 0
 	local cost = 0
 	if _G.GetBankSlotCost then
-		local ok, v = pcall(_G.GetBankSlotCost, owned)
-		if ok then cost = tonumber(v) or 0 end
+		cost = tonumber(_G.GetBankSlotCost(owned)) or 0
 	end
 
 	self.confirm = self.confirm or BuildConfirm()
@@ -3236,10 +3226,9 @@ function Bags:ConfirmBuyBankSlot()
 	end
 
 	if _G.BankFrame and _G.GetBankSlotCost then
-		local ok, v = pcall(_G.GetBankSlotCost, owned)
-		if ok then _G.BankFrame.nextSlotCost = v end
+		_G.BankFrame.nextSlotCost = _G.GetBankSlotCost(owned)
 	end
-	if _G.PurchaseSlot then pcall(_G.PurchaseSlot) end
+	if _G.PurchaseSlot then _G.PurchaseSlot() end
 	self:Invalidate("bank")
 end
 
@@ -3437,7 +3426,7 @@ function Bags:OnDisable()
 	-- Hide before the bank session is closed, or the OnHide that closes it runs
 	-- against a module that has already let go of its state.
 	if self.frames then
-		for _, f in pairs(self.frames) do pcall(f.Hide, f) end
+		for _, f in pairs(self.frames) do f:Hide() end
 	end
 	if self.atBank then
 		self.atBank = false
