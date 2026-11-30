@@ -199,7 +199,7 @@ local function AdoptWatches()
 		if index then
 			local _, _, _, _, questID = LogTitle(index)
 			if questID then tracked[questID] = true end
-			if RemoveQuestWatch then pcall(RemoveQuestWatch, index) end
+			if RemoveQuestWatch then RemoveQuestWatch(index) end
 		end
 	end
 end
@@ -243,14 +243,16 @@ local function ExpandCollapsedZones()
 	end
 	if not found then return false end
 
+	-- xpcall so a throw is reported and cannot leave the guard on.
 	expanding = true
-	pcall(function()
+	local ok, err = xpcall(function()
 		for index = entries, 1, -1 do
 			local _, _, _, isHeader, isCollapsed = A.Quest.Title(index)
-			if isHeader and isCollapsed then pcall(ExpandQuestHeader, index) end
+			if isHeader and isCollapsed then ExpandQuestHeader(index) end
 		end
-	end)
+	end, A.Trace)
 	expanding = false
+	if not ok then A:Caught("tracker expand", err) end
 	return true
 end
 
@@ -349,19 +351,29 @@ local function KeepBlizzardDown()
 	return QT.enabled and A.Config:Module("questtracker").hideBlizzard and true or false
 end
 
+--- Forever's tracker holds secure item buttons, so it is protected in a
+--  fight: it goes once the fight ends.
+local function HideTracker(f)
+	if InCombatLockdown() and f:IsProtected() then
+		QT._hideAfterFight = true
+		return
+	end
+	f:Hide()
+end
+
 function QT:HideBlizzard()
 	if not KeepBlizzardDown() then return end
 	for _, name in ipairs(BLIZZARD_TRACKERS) do
 		local f = _G[name]
 		if f and not (f.IsForbidden and f:IsForbidden()) then
-			pcall(f.Hide, f)
+			HideTracker(f)
 			-- A hook cannot be taken off, so it asks each time: with our tracker
 			-- off, or the setting off, Blizzard's shows again as it would. It
 			-- used to hide unconditionally, until a /reload.
 			if f.HookScript and not f.__aetherHooked then
 				f.__aetherHooked = true
-				pcall(f.HookScript, f, "OnShow", function(self)
-					if KeepBlizzardDown() then self:Hide() end
+				f:HookScript("OnShow", function(self)
+					if KeepBlizzardDown() then HideTracker(self) end
 				end)
 			end
 		end
@@ -371,13 +383,15 @@ end
 --- Give Blizzard's tracker back: shown, and on Era told to lay itself out
 --  again, which decides whether it has anything to show.
 function QT:ShowBlizzard()
+	QT._hideAfterFight = nil
 	for _, name in ipairs(BLIZZARD_TRACKERS) do
 		local f = _G[name]
-		if f and f.__aetherHooked and not (f.IsForbidden and f:IsForbidden()) then
-			pcall(f.Show, f)
+		if f and f.__aetherHooked and not (f.IsForbidden and f:IsForbidden())
+			and not (InCombatLockdown() and f:IsProtected()) then
+			f:Show()
 		end
 	end
-	if _G.QuestWatch_Update then pcall(_G.QuestWatch_Update) end
+	if _G.QuestWatch_Update then _G.QuestWatch_Update() end
 end
 
 -- ---------------------------------------------------------------------------
@@ -404,11 +418,6 @@ end
 --  a frame nobody has drawn, because we replaced it, that is
 --  `SetVertexColor(nil)`.
 --
---  Note the `pcall` around `ShowUIPanel` never stood a chance of catching it:
---  the error is raised inside the frame's own OnShow, which the C `Show()` runs,
---  so it goes to the global error handler rather than back through our pcall. A
---  pcall around a call that shows a frame protects nothing that happens in that
---  frame's scripts.
 local function OpenLog(index, questID)
 	local QL = A:GetModule("questlog")
 	if QL and QL.enabled and QL.win and QL.Show then
@@ -421,7 +430,7 @@ local function OpenLog(index, questID)
 		-- renumber whenever a quest is accepted or abandoned, so the fallback is
 		-- the weaker of the two on purpose.
 		local key = questID or (index and ("i" .. tostring(index)))
-		if key ~= nil and QL.Select then pcall(QL.Select, QL, key) end
+		if key ~= nil and QL.Select then QL:Select(key) end
 		return
 	end
 
@@ -429,14 +438,13 @@ local function OpenLog(index, questID)
 	-- forced BEFORE the show for the ordering reason above: on a frame that has
 	-- never been drawn, selecting first is the crash.
 	A.Quest.Select(index)
-	if _G.QuestLogFrame and QuestLog_Update then pcall(QuestLog_Update) end
+	if _G.QuestLogFrame and QuestLog_Update then QuestLog_Update() end
 	if QuestLog_OpenToQuest then
-		if pcall(QuestLog_OpenToQuest, index) then return end
-	end
-	if ShowUIPanel and _G.QuestLogFrame then
-		pcall(ShowUIPanel, _G.QuestLogFrame)
+		QuestLog_OpenToQuest(index)
+	elseif ShowUIPanel and _G.QuestLogFrame then
+		ShowUIPanel(_G.QuestLogFrame)
 	elseif ToggleQuestLog then
-		pcall(ToggleQuestLog)
+		ToggleQuestLog()
 	end
 end
 
@@ -458,9 +466,7 @@ local function AbandonQuestAt(index, title)
 		A:Print(L.common.can_t_abandon_here)
 		return
 	end
-	if not pcall(StaticPopup_Show, "ABANDON_QUEST", title) then
-		A:Print(L.common.can_t_abandon_here)
-	end
+	StaticPopup_Show("ABANDON_QUEST", title)
 end
 
 --- Hand the quest to TomTom, by way of Questie. See Core/Nav.lua for why that
@@ -646,8 +652,7 @@ local Items = { size = 22, gap = 6 }
 function Items.Count(id)
 	local fn = (C_Item and C_Item.GetItemCount) or GetItemCount
 	if not fn then return 0 end
-	local ok, n = pcall(fn, id)
-	return ok and tonumber(n) or 0
+	return tonumber(fn(id)) or 0
 end
 
 --- Whether using it does anything: a spell on it, or something to put on.
@@ -666,8 +671,8 @@ end
 --- The item to show for a quest, or nil: its id and icon.
 function Items.For(q)
 	if GetQuestLogSpecialItemInfo and q.index then
-		local ok, link, icon, _, whenComplete = pcall(GetQuestLogSpecialItemInfo, q.index)
-		local id = ok and type(link) == "string" and tonumber(link:match("item:(%d+)"))
+		local link, icon, _, whenComplete = GetQuestLogSpecialItemInfo(q.index)
+		local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
 		if id and (not q.complete or whenComplete) and Items.Count(id) > 0 then
 			return id, icon or Items.Icon(id)
 		end
@@ -686,10 +691,10 @@ function Items.Paint(b)
 	local n = Items.Count(id)
 	b.count:SetText(n > 1 and tostring(n) or "")
 	local cd = C_Container and C_Container.GetItemCooldown
-	local ok, start, duration = false, nil, nil
-	if cd then ok, start, duration = pcall(cd, id) end
-	if ok and start and duration and duration > 0 then
-		pcall(b.cooldown.SetCooldown, b.cooldown, start, duration)
+	local start, duration
+	if cd then start, duration = cd(id) end
+	if start and duration and not A.IsSecret(start, duration) and duration > 0 then
+		b.cooldown:SetCooldown(start, duration)
 		b.cooldown:Show()
 	else
 		b.cooldown:Hide()
@@ -1221,9 +1226,9 @@ function QT:OnEnable()
 		-- The one moment in a fight a secure frame can still move: the active
 		-- quest's item goes to the tail now or not at all. See Items.Place.
 		Items.window = true
-		local ok, err = pcall(QT.SetCollapsed, QT, true)
+		local ok, err = xpcall(QT.SetCollapsed, A.Trace, QT, true)
 		Items.window = nil
-		if not ok then error(err, 0) end
+		if not ok then A:Caught("tracker fold at fight start", err) end
 	end)
 	-- Changes across a loading screen are the client catching up, not
 	-- objectives moving (the Quest Log keeps the same gate).
@@ -1233,6 +1238,10 @@ function QT:OnEnable()
 		QT:Refresh()
 	end)
 	A:RegisterEvent(self, "PLAYER_REGEN_ENABLED", function()
+		if QT._hideAfterFight then
+			QT._hideAfterFight = nil
+			QT:HideBlizzard()
+		end
 		local cfg = A.Config:Module("questtracker")
 		if cfg.combatCollapse and QT._preCombat ~= nil then
 			Items.dirty = nil
