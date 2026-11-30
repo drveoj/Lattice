@@ -773,14 +773,15 @@ local MAP_CROP = 0.11
 local function MapArt()
 	if not C_Map or not C_Map.GetMapArtLayers then return nil end
 
-	local ok, uiMap = pcall(C_Map.GetBestMapForUnit, "player")
-	if not ok or not uiMap then return nil end
+	local uiMap = C_Map.GetBestMapForUnit("player")
+	if not uiMap then return nil end
 
-	local ok2, pos = pcall(C_Map.GetPlayerMapPosition, uiMap, "player")
-	if not ok2 or not pos or not pos.x then return nil end
+	-- nil in an instance, and secret on Forever where it is restricted.
+	local pos = C_Map.GetPlayerMapPosition(uiMap, "player")
+	if not pos or A.IsSecret(pos) or not pos.x or A.IsSecret(pos.x) then return nil end
 
-	local ok3, layers = pcall(C_Map.GetMapArtLayers, uiMap)
-	if not ok3 or type(layers) ~= "table" then return nil end
+	local layers = C_Map.GetMapArtLayers(uiMap)
+	if type(layers) ~= "table" then return nil end
 
 	-- Layer one, always: the layers run coarse to fine and the finer ones are
 	-- more tiles of more pixels for a picture that ends up 22 across.
@@ -788,8 +789,8 @@ local function MapArt()
 	if type(info) ~= "table" or not info.tileWidth or info.tileWidth <= 0 then return nil end
 	if not info.layerWidth or info.layerWidth <= 0 then return nil end
 
-	local ok4, textures = pcall(C_Map.GetMapArtLayerTextures, uiMap, 1)
-	if not ok4 or type(textures) ~= "table" or #textures == 0 then return nil end
+	local textures = C_Map.GetMapArtLayerTextures and C_Map.GetMapArtLayerTextures(uiMap, 1)
+	if type(textures) ~= "table" or #textures == 0 then return nil end
 
 	local cols = math.ceil(info.layerWidth / info.tileWidth)
 	local rows = math.ceil(info.layerHeight / info.tileHeight)
@@ -1000,11 +1001,8 @@ local function Escapees(out)
 	-- A.Children, never a bare pcall: Questie's pins make this list hundreds
 	-- long, and that crashed the Forever client (Core.lua has the detail).
 	for _, k in ipairs(A.Children(mm)) do
-		-- IsForbidden first, and a failed call counts as forbidden: any method
-		-- on a forbidden frame raises, including GetName.
-		local ok, forbidden = true, false
-		if k and k.IsForbidden then ok, forbidden = pcall(k.IsForbidden, k) end
-		if k and k.SetAlpha and ok and not forbidden then
+		-- IsForbidden first: any other method on a forbidden frame raises.
+		if k and k.SetAlpha and not (k.IsForbidden and k:IsForbidden()) then
 			out[#out + 1] = k
 		end
 	end
@@ -1046,7 +1044,7 @@ function Zen:DimUI(a)
 	local base = self._escapeeAlpha
 	for _, f in ipairs(Escapees()) do
 		if base[f] == nil then base[f] = f:GetAlpha() or 1 end
-		pcall(f.SetAlpha, f, base[f] * ui)
+		f:SetAlpha(base[f] * ui)
 	end
 
 	-- The engine's own layers -- POI blips and the player arrow -- ignore every
@@ -1057,16 +1055,17 @@ function Zen:DimUI(a)
 	-- had finished fading. The blips stay bright through the fade and go with
 	-- the rest of it, which is the least visible of the three wrong answers.
 	--
-	-- Minimap is a plain widget, so Hide is combat-safe. Whether it was shown is
-	-- recorded, because the player may have had no minimap to begin with and
-	-- handing them one back is not a restore.
+	-- Whether it was shown is recorded, because the player may have had no
+	-- minimap to begin with and handing them one back is not a restore. A
+	-- secure button parked on it makes it protected, so not in a fight then.
 	local mm = _G.Minimap
-	if mm and mm.IsShown and not (mm.IsForbidden and mm:IsForbidden()) then
+	if mm and mm.IsShown and not (mm.IsForbidden and mm:IsForbidden())
+		and not (InCombatLockdown() and mm:IsProtected()) then
 		if ui <= 0.02 then
 			if self._mmShown == nil then self._mmShown = mm:IsShown() and true or false end
-			if mm:IsShown() then pcall(mm.Hide, mm) end
+			if mm:IsShown() then mm:Hide() end
 		elseif self._mmShown ~= nil then
-			if self._mmShown then pcall(mm.Show, mm) end
+			if self._mmShown then mm:Show() end
 			self._mmShown = nil
 		end
 	end
@@ -1086,15 +1085,27 @@ function Zen:RestoreUI()
 	local base = self._escapeeAlpha
 	if base then
 		for f, a in pairs(base) do
-			if f and f.SetAlpha then pcall(f.SetAlpha, f, a) end
+			if f and f.SetAlpha then f:SetAlpha(a) end
 		end
 	end
 	self._escapeeAlpha = nil
 
+	-- Zen wakes on PLAYER_REGEN_DISABLED, so this can land in a fight: a
+	-- protected minimap is shown once it ends.
 	local mm = _G.Minimap
-	if self._mmShown ~= nil then
-		if self._mmShown and mm and mm.Show then pcall(mm.Show, mm) end
-		self._mmShown = nil
+	if self._mmShown ~= nil and mm and mm.Show then
+		if not self._mmShown then
+			self._mmShown = nil
+		elseif InCombatLockdown() and mm:IsProtected() then
+			A:RegisterEvent(self, "PLAYER_REGEN_ENABLED", function()
+				A:UnregisterEvent(self, "PLAYER_REGEN_ENABLED")
+				if self._mmShown then mm:Show() end
+				self._mmShown = nil
+			end)
+		else
+			mm:Show()
+			self._mmShown = nil
+		end
 	end
 end
 
@@ -1113,16 +1124,13 @@ end
 --     which is the bug the whole "save the old value" pattern is famous for.
 -- ---------------------------------------------------------------------------
 
+-- GetCVar answers nil for a name this client does not have.
 local function CVarExists(name)
-	if not GetCVar then return false end
-	local ok, v = pcall(GetCVar, name)
-	return ok and v ~= nil
+	return GetCVar ~= nil and GetCVar(name) ~= nil
 end
 
 local function CVarNumber(name)
-	local ok, v = pcall(GetCVar, name)
-	if not ok then return nil end
-	return tonumber(v)
+	return GetCVar and tonumber(GetCVar(name)) or nil
 end
 
 --- Numbers, because GetCVar hands back strings and the client is free to
@@ -1156,15 +1164,12 @@ local function Borrow(store, name, value)
 	if entry and entry.released then return false end
 
 	if not entry then
-		local ok, was = pcall(GetCVar, name)
-		if not ok then return false end
-		entry = { was = was }
+		entry = { was = GetCVar(name) }
 		store[name] = entry
 	end
 
 	if entry.set ~= nil then
-		local ok, now = pcall(GetCVar, name)
-		if ok and not SameValue(now, entry.set) then
+		if not SameValue(GetCVar(name), entry.set) then
 			entry.released = true
 			return false
 		end
@@ -1183,10 +1188,9 @@ local function Borrow(store, name, value)
 	-- a write that changed nothing.
 	--
 	-- Recorded without `set`, so the give-back leaves it alone too.
-	local same, current = pcall(GetCVar, name)
-	if same and SameValue(current, value) then return true end
+	if SameValue(GetCVar(name), value) then return true end
 
-	if not pcall(SetCVar, name, value) then
+	if SetCVar(name, value) == false then
 		-- A refused write is not a borrow. Dropping the record means the give-back
 		-- will not try to "restore" a value we never actually changed.
 		if entry.set == nil then store[name] = nil end
@@ -1199,9 +1203,8 @@ end
 local function GiveBack(store)
 	if not store then return end
 	for name, entry in pairs(store) do
-		local ok, now = pcall(GetCVar, name)
-		if ok and not entry.released and entry.set ~= nil and SameValue(now, entry.set) then
-			pcall(SetCVar, name, entry.was)
+		if not entry.released and entry.set ~= nil and SameValue(GetCVar(name), entry.set) then
+			SetCVar(name, entry.was)
 		end
 	end
 end
@@ -1227,8 +1230,7 @@ function Zen:SetWorldText(a)
 	-- to matter.
 	--
 	-- SetCVar itself is not a protected call and these names are read by the
-	-- engine rather than by secure Lua, so writing them mid-lockdown is allowed;
-	-- it is wrapped anyway, because "allowed" is a claim about this patch.
+	-- engine rather than by secure Lua, so writing them mid-lockdown is allowed.
 	if a <= 0.98 then
 		if self._worldText then self:RestoreWorldText() end
 		return
@@ -1309,7 +1311,7 @@ function Zen:SetAudio(a)
 		-- preview left running is already gone; the flag has to go with it or the
 		-- next click on the preview button reads as "stop".
 		self._preview = nil
-		if track and PlayMusic then pcall(PlayMusic, track.file) end
+		if track and PlayMusic then PlayMusic(track.file) end
 	end
 
 	local store = self._audio
@@ -1353,7 +1355,7 @@ function Zen:RestoreAudio()
 	self._audio = nil
 	self._track = nil
 
-	if StopMusic then pcall(StopMusic) end
+	if StopMusic then StopMusic() end
 	GiveBack(store)
 end
 
@@ -1377,11 +1379,10 @@ end
 -- ---------------------------------------------------------------------------
 
 local function Emote(token)
-	if C_ChatInfo and C_ChatInfo.PerformEmote then
-		return pcall(C_ChatInfo.PerformEmote, token)
-	end
-	if DoEmote then return pcall(DoEmote, token) end
-	return false
+	local fn = (C_ChatInfo and C_ChatInfo.PerformEmote) or DoEmote
+	if not fn then return false end
+	fn(token)
+	return true
 end
 
 --- Every state in which sitting is impossible, refused, or simply wrong.
@@ -1481,15 +1482,15 @@ function Zen:SetCamera(a)
 	if UnitOnTaxi and UnitOnTaxi("player") then return end
 	if not GetCameraZoom or not CameraZoomIn or not CameraZoomOut then return end
 
-	local ok, current = pcall(GetCameraZoom)
-	if not ok or type(current) ~= "number" then return end
+	local current = GetCameraZoom()
+	if type(current) ~= "number" then return end
 
 	local cam = { zoom = current }
 
 	local goal = math.max(0, tonumber(cfg.cameraZoom) or 3)
 	local diff = current - goal
 	if math.abs(diff) > 0.05 then
-		if diff > 0 then pcall(CameraZoomIn, diff) else pcall(CameraZoomOut, -diff) end
+		if diff > 0 then CameraZoomIn(diff) else CameraZoomOut(-diff) end
 	end
 
 	self._cam = cam
@@ -1513,14 +1514,21 @@ function Zen:RestoreCamera()
 	self._cam = nil
 
 	if cam.zoom and GetCameraZoom then
-		local ok, now = pcall(GetCameraZoom)
-		if ok and type(now) == "number" then
+		local now = GetCameraZoom()
+		if type(now) == "number" then
 			local diff = now - cam.zoom
 			if math.abs(diff) > 0.05 then
-				if diff > 0 then pcall(CameraZoomIn, diff) else pcall(CameraZoomOut, -diff) end
+				if diff > 0 then CameraZoomIn(diff) else CameraZoomOut(-diff) end
 			end
 		end
 	end
+end
+
+--- Run one give-back on its own, so a failure in it is reported and cannot
+--  stop the others.
+local function Undo(self, what, ...)
+	local ok, err = xpcall(self[what], A.Trace, self, ...)
+	if not ok then A:Caught("zen " .. what, err) end
 end
 
 --- Hand back everything zen borrowed, whatever state it is in.
@@ -1529,10 +1537,10 @@ end
 --  event, where there is no next frame to draw anything in and the only thing
 --  that matters is that the client's own settings are the player's again.
 function Zen:ReleaseAll()
-	pcall(self.RestoreWorldText, self)
-	pcall(self.RestoreAudio, self)
+	Undo(self, "RestoreWorldText")
+	Undo(self, "RestoreAudio")
 	-- The zoom is read back and put back exactly.
-	pcall(self.RestoreCamera, self)
+	Undo(self, "RestoreCamera")
 end
 
 --- Play a track from the options panel, so somebody choosing one can hear it
@@ -1544,7 +1552,7 @@ end
 function Zen:PreviewTrack(key)
 	if self._preview then
 		self._preview = nil
-		if StopMusic then pcall(StopMusic) end
+		if StopMusic then StopMusic() end
 		return false
 	end
 
@@ -1557,9 +1565,8 @@ function Zen:PreviewTrack(key)
 	if not track then return false end
 
 	self._preview = track.key
-	local ok = pcall(PlayMusic, track.file)
-	if not ok then self._preview = nil end
-	return ok and track.name or false
+	PlayMusic(track.file)
+	return track.name
 end
 
 -- ---------------------------------------------------------------------------
@@ -1723,8 +1730,9 @@ local function TickBody(self, dt)
 end
 
 local function Tick(self, dt)
-	local ok, err = pcall(TickBody, self, dt)
+	local ok, err = xpcall(TickBody, A.Trace, self, dt)
 	if ok then return end
+	local text = A:Caught("zen", err)
 
 	-- Never leave somebody's entire interface at zero alpha because of a bug in
 	-- here. This is the one failure in this module that cannot be shrugged off:
@@ -1733,17 +1741,17 @@ local function Tick(self, dt)
 	-- The same argument now covers three more things that outlive an error: a
 	-- full-screen pane nothing else will take down, a player with no nameplates
 	-- for the rest of the session, and a meditation track looping over their
-	-- raid. Each restore is its own pcall, so one of them failing cannot stop the
+	-- raid. Each restore runs on its own, so one of them failing cannot stop the
 	-- others - which is the whole reason they are not a single call.
-	pcall(self.RestoreUI, self)
-	pcall(self.SetFrost, self, 0)
-	pcall(self.RestoreWorldText, self)
-	pcall(self.RestoreAudio, self)
+	Undo(self, "RestoreUI")
+	Undo(self, "SetFrost", 0)
+	Undo(self, "RestoreWorldText")
+	Undo(self, "RestoreAudio")
 	-- The camera one is not optional. Everything else on this list leaves the
 	-- player with something wrong on screen; a half-finished pitch nudge leaves
 	-- the camera ROTATING, and it does not stop until they reload.
-	pcall(self.RestoreCamera, self)
-	pcall(self.StandUp, self)
+	Undo(self, "RestoreCamera")
+	Undo(self, "StandUp")
 	self.want = 0
 	if self.frame then
 		self.frame:SetAlpha(0)
@@ -1751,7 +1759,6 @@ local function Tick(self, dt)
 	end
 	self:SetKeysEnabled(false)
 	A:UnregisterTicker(self)
-	local text = A:Caught("zen", err)
 	A:Print(A.Bad(L.zen.tick.zen_failed_put_interface) .. " " .. text)
 end
 
