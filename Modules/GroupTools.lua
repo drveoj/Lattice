@@ -131,6 +131,8 @@ function GT:AttachNode()
 		transient = true,
 		available = function() return Ours() and InGroup() end,
 		isOpen = function() return GT:PanelOpen() end,
+		-- Lit, with its stub and junction, while the fight strip hangs off it.
+		active = function() return GT.strip and GT.strip:IsShown() or false end,
 		open = function() GT:OpenPanel() end,
 		close = function() if GT.panel then GT.panel:Hide() end end,
 	})
@@ -279,7 +281,13 @@ local function BuildWell(panel, index)
 	local b = W.CreateButton(panel, { corner = 10, fill = "cardBg", edge = "cardEdge",
 		template = "SecureActionButtonTemplate" })
 	b:SetSize(WELL, WELL)
-	b:RegisterForClicks("AnyUp")
+	-- THE PHASE IS PINNED. Left unset, the secure handler acts on the phase
+	-- the ActionButtonUseKeyDown CVar names (SecureTemplates.lua:792-826) -
+	-- down, by default - and these listened for the up only, so every well
+	-- did nothing (Joe, 2026-11-29). EllesmereUI pins it the same way
+	-- (EllesmereUIQoL_RaidTools.lua:596-602).
+	b:RegisterForClicks("AnyDown")
+	b:SetAttribute("useOnKeyDown", true)
 	b:SetAttribute("type", "raidtarget")
 	b:SetAttribute("unit", "target")
 	if index then b:SetAttribute("marker", tostring(index)) end
@@ -333,13 +341,15 @@ end
 --  (ClearRaidMarker(nil), Blizzard_CompactRaidFrameManager.lua:108-110), so
 --  no slash command to localise.
 --
---  On the mouse button's UP: a mouse press on a secure button acts on the
---  release whatever ActionButtonUseKeyDown says (SecureTemplates.lua:805-808).
+--  The phase pinned to the down, as the mark wells are (BuildWell): an
+--  addon's button is not treated as a secure mouse press, so left to the CVar
+--  it acted on a phase it never heard.
 local function BuildWorldWell(parent, world, symbol)
 	local b = W.CreateButton(parent, { corner = 10, fill = "cardBg", edge = "cardEdge",
 		template = "SecureActionButtonTemplate" })
 	b:SetSize(WELL, WELL)
-	b:RegisterForClicks("AnyUp")
+	b:RegisterForClicks("AnyDown")
+	b:SetAttribute("useOnKeyDown", true)
 	b:SetAttribute("type", "worldmarker")
 	if world then b:SetAttribute("marker", tostring(world)) end
 	b:SetAttribute("action1", world and "set" or "clear")
@@ -519,7 +529,8 @@ function GT:BuildGrid(key)
 	self:PlaceGrid(key, true)
 end
 
---- In the panel, laid out as the grid; or out of it, parked.
+--- In the panel, laid out as the grid; or out of it, parked, or in `strip`'s
+--  box, laid out the same.
 --
 --  OUT AS A FIGHT STARTS, so the branch carries nothing protected and can
 --  still open, close and change height in one. Parent AND anchors: a frame
@@ -527,15 +538,15 @@ end
 --  PLAYER_REGEN_DISABLED is handled, the last moment a secure frame moves;
 --  on Forever InCombatLockdown already says true there, so the handler's
 --  own flag decides, not that (memory: combat-start-window).
-function GT:PlaceGrid(key, home)
+function GT:PlaceGrid(key, home, strip)
 	local p, g = self.panel, GRIDS[key]
 	if not (p and p[g.wells]) then return end
 	if not self.park then
 		self.park = CreateFrame("Frame", nil, UIParent)
 		self.park:Hide()
 	end
-	local box = p[g.box]
-	local host = home and box or self.park
+	local box = home and p[g.box] or strip
+	local host = box or self.park
 	local all = { p[g.clear] }
 	for _, b in ipairs(p[g.wells]) do all[#all + 1] = b end
 	for _, b in ipairs(all) do
@@ -548,14 +559,112 @@ function GT:PlaceGrid(key, home)
 			b:SetPoint("TOPLEFT", box, "TOPLEFT",
 				col * (WELL + WELL_GAP), -HEAD_H - row * (WELL + WELL_GAP))
 		end
+		p[g.clear]:SetWidth(WELL * 2 + WELL_GAP)
 		p[g.clear]:SetPoint("TOPLEFT", box, "TOPLEFT",
 			3 * (WELL + WELL_GAP), -HEAD_H - (WELL + WELL_GAP))
+	elseif box then
+		-- The fight strip: one column, skull at the top, Clear last.
+		for slot, b in ipairs(p[g.wells]) do
+			b:SetPoint("TOP", box, "TOP", 0, -(slot - 1) * (WELL + WELL_GAP))
+		end
+		p[g.clear]:SetWidth(WELL)
+		p[g.clear]:SetPoint("TOP", box, "TOP", 0, -MARKERS * (WELL + WELL_GAP))
 	end
 	p[g.home] = home
 end
 
 function GT:BuildWorld() return self:BuildGrid("world") end
 function GT:PlaceWorld(home) return self:PlaceGrid("world", home) end
+
+--- The target marks for a fight: a narrow vertical strip beside the Party
+--  node that holds them until it ends, so a tank can still move the skull.
+--  No heading: the marks say what they are, and it stays on screen all fight.
+--
+--  A CHILD OF UIPARENT, pinned where the node is: holding secure buttons
+--  locks it and whatever it hangs from, and the trunk has to stay free.
+--  Under the branches, so one opened mid-fight covers it.
+function GT:Strip()
+	if self.strip then return self.strip end
+	local f = Trunk():Frame()
+	-- A capsule: the branch's glass, rounded to half its width, so it reads
+	-- as a short branch off the node's junction rather than a loose panel.
+	local pad = WELL_GAP
+	local s = A.Glass.CreatePanel(UIParent, { corner = (WELL + pad * 2) / 2,
+		shadow = A.db.profile.glass.shadow })
+	s:SetFrameStrata(f:GetFrameStrata())
+	s:SetFrameLevel(f:GetFrameLevel() + 10)
+	s:EnableMouse(true)
+	s:Hide()
+	A.Trunk.SkinBranch(s)
+	local h = (MARKERS + 1) * (WELL + WELL_GAP) - WELL_GAP
+	s.box = CreateFrame("Frame", nil, s)
+	s.box:SetSize(WELL, h)
+	s.box:SetPoint("TOPLEFT", s, "TOPLEFT", pad, -pad)
+	s:SetSize(WELL + pad * 2, h + pad * 2)
+	self.strip = s
+	return s
+end
+
+--- Whether this fight gets the strip: the setting, a group, the node, and
+--  marks you may set (anyone's in a party, an officer's in a raid).
+function GT:StripWanted()
+	if not (Ours() and InGroup()) then return false end
+	if A.Config:Module("toolbox").fightMarks == false then return false end
+	if InRaid() and not IsOfficer() then return false end
+	local node = Trunk():Node("party")
+	return node and node.button and node.button:IsShown() and true or false
+end
+
+--- Into the strip as the fight starts, or parked if it is not wanted. In
+--  the same window as PlaceGrid; the wells are live for the whole fight,
+--  as their mouse cannot be switched in one.
+function GT:StripIn()
+	local p = self.panel
+	if not (p and p.wells) or not self:StripWanted() then
+		return self:PlaceGrid("marks", false)
+	end
+	local s = self:Strip()
+	s:SetScale((Trunk():Frame():GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1))
+	-- Close in beside the node, not out at a branch's distance (Joe,
+	-- 2026-11-29): it belongs to the node, not floating off the trunk.
+	if not Trunk():Place("party", s, true, 8) then return self:PlaceGrid("marks", false) end
+	s:Show()
+	self:PlaceGrid("marks", false, s.box)
+	for _, b in ipairs(p.wells) do b:EnableMouse(true) end
+	p.clear:EnableMouse(true)
+	self:PaintMarks()
+	Trunk():Paint()
+end
+
+--- Back out as the fight ends; RefreshPanel takes them home.
+function GT:StripOut()
+	local s = self.strip
+	if not (s and s:IsShown()) then return end
+	self:PlaceGrid("marks", false)
+	s:Hide()
+	Trunk():Paint()
+end
+
+--- Which well wears your target's mark, and the grid dimmed with nothing
+--  targeted. Alpha and fill only, so it runs in a fight too.
+function GT:PaintMarks()
+	local p = self.panel
+	if not (p and p.wells) then return end
+	local hasTarget = UnitExists and UnitExists("target")
+	local on = hasTarget and GetRaidTargetIndex and GetRaidTargetIndex("target")
+	-- A SECRET MARK RINGS NO WELL. Which well it matches is a comparison,
+	-- and a secret cannot be compared; the wells still set marks.
+	if A.IsSecret(on) then on = nil end
+	-- THE DIM GOES ON LAST: W.SetButtonState writes the alpha too.
+	-- b.index, not the slot: the grid is laid out highest-first.
+	for _, b in ipairs(p.wells) do
+		b.__on = (on == b.index)
+		W.SetButtonState(b, b.__on, false)
+		b:SetAlpha(hasTarget and 1 or 0.4)
+	end
+	p.clear:SetAlpha(hasTarget and 1 or 0.4)
+	return hasTarget
+end
 
 --- Everything about the panel that can change while it is open.
 --
@@ -609,21 +718,11 @@ function GT:RefreshPanel()
 		-- THE WELLS FOLLOW YOUR TARGET, not the party. Inert with nothing
 		-- targeted - a well that looks pressable and does nothing is the
 		-- worse of the two. Only touched while home: out of a fight.
-		local hasTarget = UnitExists and UnitExists("target")
-		local on = hasTarget and GetRaidTargetIndex and GetRaidTargetIndex("target")
-		-- A SECRET MARK RINGS NO WELL. Which well it matches is a comparison,
-		-- and a secret cannot be compared; the wells still set marks.
-		if A.IsSecret(on) then on = nil end
-		-- THE DIM GOES ON LAST: W.SetButtonState writes the alpha too.
-		-- b.index, not the slot: the grid is laid out highest-first.
-		for _, b in ipairs(p.wells) do
-			b.__on = (on == b.index)
-			W.SetButtonState(b, b.__on, false)
-			b:EnableMouse(hasTarget and true or false)
-			b:SetAlpha(hasTarget and 1 or 0.4)
-		end
-		p.clear:SetAlpha(hasTarget and 1 or 0.4)
-		p.clear:EnableMouse(hasTarget and true or false)
+		local hasTarget = self:PaintMarks() and true or false
+		for _, b in ipairs(p.wells) do b:EnableMouse(hasTarget) end
+		p.clear:EnableMouse(hasTarget)
+	elseif self.strip and self.strip:IsShown() then
+		self:PaintMarks()
 	end
 
 	-- THE WORLD MARKERS: whoever has the marks, where the client has world
@@ -700,6 +799,12 @@ end
 
 function GT:RegisterEvents()
 	local function sweep()
+		-- The marks are made out of a fight only, so a group that never
+		-- opened the branch still has them for the strip.
+		if not GT.panel and not GT.fighting and not InCombatLockdown() and Ours() and InGroup()
+			and A.Config:Module("toolbox").fightMarks ~= false then
+			GT:BuildPanel()
+		end
 		GT:RefreshPanel()
 		GT:HideWithGroup()
 	end
@@ -715,12 +820,13 @@ function GT:RegisterEvents()
 	-- reads: on Forever the lockdown already reports on as this runs.
 	A:RegisterEvent(self, "PLAYER_REGEN_DISABLED", function()
 		GT.fighting = true
-		GT:PlaceGrid("marks", false)
+		GT:StripIn()
 		GT:PlaceWorld(false)
 		GT:RefreshPanel()
 	end)
 	A:RegisterEvent(self, "PLAYER_REGEN_ENABLED", function()
 		GT.fighting = nil
+		GT:StripOut()
 		sweepAndSync()
 	end)
 	A:RegisterEvent(self, "PLAYER_ENTERING_WORLD", sweepAndSync)

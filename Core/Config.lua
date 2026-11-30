@@ -467,6 +467,8 @@ Config.defaults = {
 				addonColumns  = 2,
 				-- The trunk's labels only while the cursor is over their node.
 				labelsOnHover = false,
+				-- The target marks in a strip beside the Party node for a fight.
+				fightMarks = true,
 				-- `dock`, LEFT or RIGHT, has NO default on purpose: a profile that
 				-- has never said takes the side its minimap leaves free (TB:Dock).
 			},

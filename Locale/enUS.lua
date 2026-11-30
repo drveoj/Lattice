@@ -110,7 +110,7 @@ L["bags.rebuild.no_tabs"] = "No bank tabs yet. Buy your first one below."
 
 L["bars.set_bind_mode.can_t_rebind_combat"] = "can't rebind in combat."
 L["bars.set_bind_mode.escape_clears_right_click"] =
-	"Escape clears, right-click or /lattice bind again to finish."
+	"Escape on a button clears it. Escape anywhere else, right-click or /lattice bind again to finish."
 L["bars.set_bind_mode.keybind_mode_off"] = "keybind mode off."
 L["bars.set_bind_mode.keybind_mode_s_hover"] =
 	"keybind mode %s - hover a button and press a key."
@@ -120,13 +120,17 @@ L["bars.parked.hidden"] = "%s hidden. Its outline waits at the bottom while unlo
 L["bars.parked.park"] = "HIDE · %s"
 L["bars.parked.shown"] = "%s shown. Drag it into place."
 
-L["bars.set_binding_to.key_can_t_bound"] = "that key can't be bound."
 
 -- Keybind mode's tooltip over a button, and the note when a key moves.
 L["bars.bind.no_binding"] = "no binding"
 L["bars.bind.press_key"] = "Press a key to bind it here."
 L["bars.bind.escape_clears"] = "Escape clears it. Right-click leaves bind mode."
 L["bars.bind.taken_from"] = "%s taken from %s"
+L["bars.bind.slot"] = "%s button %d"
+L["bars.bind.bound"] = "%s is now %s."
+L["bars.bind.cleared"] = "%s cleared from %s."
+L["bars.bind.refused"] = "%s can't be bound. Nothing changed."
+L["bars.bind.shared_page"] = "%s shows the same page as %s, so it gets no keys. Change its page to bind it."
 
 -- chat --------------------------------------------------------------------
 
@@ -426,7 +430,7 @@ L["conveniences.make_room.no_quest_wants"] = "no quest needs it"
 L["conveniences.make_room.cheapest"] = "cheapest item"
 L["conveniences.make_room.sold"] = "sold %s for %s"
 L["conveniences.make_room.deleted"] = "deleted %s"
-L["conveniences.make_room.moved"] = "that item moved, nothing deleted."
+L["conveniences.make_room.after_fight"] = "can't delete in a fight. I'll ask again when it ends."L["conveniences.make_room.moved"] = "that item moved, nothing deleted."
 L["conveniences.make_room.nothing"] = "nothing safe to delete."
 L["conveniences.make_room.ask"] = "Get rid of %s%s?\n\nWorth %s (%s)"
 L["conveniences.make_room.delete"] = "Delete"
@@ -1657,6 +1661,10 @@ L["options.toolbox.desc"] =
 		.. "Pick the side below, or %s and drag the Lattice glyph at the top of "
 		.. "the trunk to the other half of the screen. The side is part of your "
 		.. "profile, so every character on it shares it."
+L["options.toolbox.fight_marks.name"] = "Target markers in fights"
+L["options.toolbox.fight_marks.desc"] =
+	"When a fight starts, the target markers show next to the Party button "
+		.. "so you can still mark. They go away when the fight ends."
 L["options.toolbox.side.name"] = "Side"
 L["options.toolbox.side.desc"] =
 	"Which edge the Toolbox docks to. The minimap and the World trunk move "

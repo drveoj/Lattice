@@ -2520,24 +2520,46 @@ function C_ChatInfo.PerformEmote(token)
 	return true
 end
 
-local bindings = { ACTIONBUTTON1 = "1", ACTIONBUTTON2 = "SHIFT-BUTTON4",
-	ACTIONBUTTON3 = "NUMPAD7", ACTIONBUTTON4 = "NUMPADPLUS" }
-_G.__bindingSet = bindings
-function GetBindingKey(name) return bindings[name] end
-function GetBindingText(k) return k end
-
--- SetBinding writes into the *account* binding set, which is why keys assigned
--- in our bind mode survive the addon being turned off. A key can only mean one
--- thing, so assigning it moves it off whatever had it before - the same
--- behaviour Blizzard's own keybinding panel has.
+-- THE CLIENT'S MODEL: a key means one action, and an action can hold several
+-- keys. SetBinding(key, action) ADDS the key to the action; it does not take
+-- the action's old key away. GetBindingKey returns every key, in the order
+-- they were bound. The first mock kept one key per action, so binding over a
+-- key "replaced" it here and added a second one in game.
+local keyAction, keyOrder = {}, {}
+local function keysFor(action)
+	local t = {}
+	for _, k in ipairs(keyOrder) do
+		if keyAction[k] == action then t[#t + 1] = k end
+	end
+	return t
+end
 _G.__savedBindingSet = nil
 function SetBinding(key, action)
-	for name, k in pairs(bindings) do
-		if k == key then bindings[name] = nil end
+	if not key or key == "" then return false end
+	keyAction[key] = nil
+	for i = #keyOrder, 1, -1 do
+		if keyOrder[i] == key then table.remove(keyOrder, i) end
 	end
-	if action then bindings[action] = key end
+	if action then
+		keyAction[key] = action
+		keyOrder[#keyOrder + 1] = key
+	end
 	return true
 end
+function GetBindingKey(action) return unpack(keysFor(action)) end
+function GetBindingText(k) return k end
+-- Action -> its first key, for the tests. Assigning replaces every key.
+_G.__bindingSet = setmetatable({}, {
+	__index = function(_, action) return keysFor(action)[1] end,
+	__newindex = function(_, action, key)
+		for _, k in ipairs(keysFor(action)) do SetBinding(k, nil) end
+		if key then SetBinding(key, action) end
+	end,
+})
+SetBinding("1", "ACTIONBUTTON1")
+SetBinding("SHIFT-BUTTON4", "ACTIONBUTTON2")
+SetBinding("NUMPAD7", "ACTIONBUTTON3")
+SetBinding("NUMPADPLUS", "ACTIONBUTTON4")
 function GetCurrentBindingSet() return 1 end
 function SaveBindings(which) _G.__savedBindingSet = which end
 
@@ -2574,7 +2596,7 @@ function GetBindingAction(key, checkOverride)
     if checkOverride and _G.__overrides[key] then
         return "CLICK " .. _G.__overrides[key] .. ":LeftButton"
     end
-    return _G.__bindings and _G.__bindings[key] or ""
+    return keyAction[key] or ""
 end
 _G.__stateDrivers = {}
 -- A VISIBILITY DRIVER IS APPLIED, NOT JUST RECORDED. The client shows or hides
@@ -3299,10 +3321,28 @@ end
 
 --- Left-click on a secure button: its "type" action, run untainted, then
 --  the button's own (hooked) OnClick. Does nothing with the mouse off.
+--
+--  THE PHASE, as the client has it (SecureTemplates.lua:792-826, Forever):
+--  the button only hears the phases it registered for, and acts on the down
+--  if `useOnKeyDown` (else the ActionButtonUseKeyDown CVar, on by default)
+--  says so, else on the up. Registered for the other phase only, it is dead.
+--  The mock used to act on any click, which is how the mark wells shipped
+--  doing nothing (Joe, 2026-11-29).
 function _G.__leftClick(button)
 	if button.IsMouseEnabled and not button:IsMouseEnabled() then return false end
 	local action = SECURE_ACTIONS[button:GetAttribute("type1") or button:GetAttribute("type") or ""]
 	if not action then return false end
+	local useDown = button:GetAttribute("useOnKeyDown")
+	if useDown == nil then
+		local cv = _G.__cvars.ActionButtonUseKeyDown
+		useDown = cv == nil or cv == true or cv == "1" or cv == 1
+	end
+	local heard = false
+	for _, r in ipairs(button.__clicks or {}) do
+		if r == "AnyDown" or r == "LeftButtonDown" then heard = heard or useDown end
+		if r == "AnyUp" or r == "LeftButtonUp" then heard = heard or not useDown end
+	end
+	if not heard then return false end
 	_G.__secureRun = true
 	action(button, button:GetAttribute("unit"))
 	_G.__secureRun = false
@@ -5103,11 +5143,13 @@ function GetCursorInfo()
 end
 
 --- Restricted on Forever (GameCursorDocumentation.lua:54): only from a click
---  or key press. Tests set __hardware around a press; anything else fails.
+--  or key press, and never in a fight (blocked mid-dungeon, #12). Tests set
+--  __hardware around a press; anything else fails.
 _G.__hardware = false
 _G.__deleted = {}
 function DeleteCursorItem()
 	if not _G.__hardware then fail("DeleteCursorItem outside a click or key press") return end
+	if _G.__inCombat then fail("DeleteCursorItem in a fight") return end
 	local cur = _G.__cursor
 	if cur then
 		_G.__deleted[#_G.__deleted + 1] = { id = cur.id, count = cur.count }
@@ -26147,11 +26189,26 @@ do
 	AB:SyncBars()
 	AB:SetBindMode(true)
 
+	-- ONE CATCHER takes the keys and binds the overlay under the cursor at
+	-- the press. The overlays take no keyboard at all.
+	local cat = AB.bindCatcher
+	check(cat and cat:IsShown() and cat.__keyboard and not o.__keyboard,
+		"one key catcher, and no overlay holds the keyboard")
+	local function press(over, key)
+		for _, ov in ipairs(AB.bindOverlays) do ov.__mouseOver = nil end
+		if over then over.__mouseOver = true end
+		cat:GetScript("OnKeyDown")(cat, key)
+		if over then over.__mouseOver = nil end
+	end
+
 	-- A key press goes into Blizzard's account binding set, not our saved
 	-- variables, so it survives the addon being turned off.
+	local wasKey = _G.__bindingSet.ACTIONBUTTON1
 	_G.__shift = true
-	o:GetScript("OnKeyDown")(o, "F")
+	press(o, "F")
 	_G.__shift = false
+	check(GetBindingAction(wasKey) == "",
+		"the new key replaces the old one rather than joining it (" .. tostring(wasKey) .. ")")
 	check(_G.__bindingSet.ACTIONBUTTON1 == "SHIFT-F",
 		"the pressed key, with its modifiers, lands on the binding (" ..
 		tostring(_G.__bindingSet.ACTIONBUTTON1) .. ")")
@@ -26167,34 +26224,88 @@ do
 	-- the press - not once on OnEnter.
 	-- LSHIFT on purpose: it binds nothing, so this asserts the swallow happens
 	-- for *every* press rather than only the ones we act on.
-	o.__propagate = true
-	o:GetScript("OnKeyDown")(o, "LSHIFT")
-	check(o.__propagate == false,
+	cat.__propagate = true
+	press(o, "LSHIFT")
+	check(cat.__propagate == false,
 		"the handler itself swallows the press rather than relying on OnEnter")
-	o.__propagate = true
-	o:GetScript("OnKeyUp")(o)
-	check(o.__propagate == false, "and the key-up half of the same press too")
+	cat.__propagate = true
+	o.__mouseOver = true
+	cat:GetScript("OnKeyUp")(cat)
+	o.__mouseOver = nil
+	check(cat.__propagate == false, "and the key-up half of the same press too")
+
+	-- Away from every button the press is the game's: you can still move.
+	press(nil, "W")
+	check(cat.__propagate == true and _G.__bindingSet.ACTIONBUTTON1 == "SHIFT-F",
+		"a key with no button under the cursor binds nothing and goes on to the game")
 
 	-- Modifier keys on their own are not bindings.
-	o:GetScript("OnKeyDown")(o, "LSHIFT")
+	press(o, "LSHIFT")
 	check(_G.__bindingSet.ACTIONBUTTON1 == "SHIFT-F",
 		"pressing shift by itself does not bind shift")
 
 	-- Taking a key that something else owns takes it, rather than leaving two
 	-- owners and letting the client choose.
 	local o2 = AB.bindOverlays[2]
-	o2:GetScript("OnKeyDown")(o2, "F")
+	press(o2, "F")
 	check(_G.__bindingSet.ACTIONBUTTON1 == "SHIFT-F"
 		and _G.__bindingSet.ACTIONBUTTON2 == "F",
 		"a plain F and a shift-F are different keys and coexist")
+
+	-- JOE'S CASE (2026-11-29): an overlay that once had the cursor must not
+	-- keep catching keys. Hovered, then left; the next press over another
+	-- button lands on that one.
+	o:GetScript("OnEnter")(o)
+	o:GetScript("OnLeave")(o)
+	_G.__shift = true
+	press(o2, "4")
+	_G.__shift = false
+	check(_G.__bindingSet.ACTIONBUTTON2 == "SHIFT-4" and GetBindingAction("SHIFT-4") == "ACTIONBUTTON2",
+		"a key goes to the button under the cursor, never one hovered before")
+	-- Two at once is no answer: nothing is bound.
+	o.__mouseOver, o2.__mouseOver = true, true
+	cat:GetScript("OnKeyDown")(cat, "G")
+	o.__mouseOver, o2.__mouseOver = nil, nil
+	check(GetBindingAction("G") == "", "and with two under the cursor, it binds neither")
 
 	o:GetScript("OnMouseWheel")(o, 1)
 	check(_G.__bindingSet.ACTIONBUTTON1 == "MOUSEWHEELUP",
 		"the wheel is a key too")
 
-	o:GetScript("OnKeyDown")(o, "ESCAPE")
+	local said, realPrint = {}, A.Print
+	A.Print = function(_, m) said[#said + 1] = tostring(m or "") end
+	press(o, "ESCAPE")
+	A.Print = realPrint
 	check(_G.__bindingSet.ACTIONBUTTON1 == nil, "escape clears the binding")
 	check(o.text:GetText() == "?", "and the overlay says so")
+	check(said[1] and said[1]:find("cleared", 1, true) and said[1]:find("Bar 1 button 1", 1, true),
+		"and says which key left which button: a key never goes quietly (" .. tostring(said[1]) .. ")")
+	press(nil, "ESCAPE")
+	check(AB.bindMode == false and not cat:IsShown(), "escape away from a button leaves bind mode")
+	AB:SetBindMode(true)
+
+	-- Two bars on one page read the same keys; the second gets none rather
+	-- than the client picking a button.
+	do
+		local bars = A.Config:Module("actionbars").bars
+		bars[2].enabled, bars[2].page = true, 1
+		AB:SyncBars()
+		local b2
+		for _, x in ipairs(AB.bars) do if x.id == "2" then b2 = x end end
+		check(b2 and b2.bindPrefix == nil and b2.buttons[1]._keyText == nil
+			and _G.__overrides["SHIFT-4"] == "AetherUIBar1Button2",
+			"a bar on another bar's page gets no keys, and the first keeps them ("
+			.. tostring(_G.__overrides["SHIFT-4"]) .. ")")
+		bars[2].enabled, bars[2].page = false, nil
+		AB:SyncBars()
+		AB:SetBindMode(true)
+	end
+
+	-- A fight closes bind mode: the overlays would take the clicks.
+	_G.__inCombat = true
+	check(AB.bindMode == false and not cat:IsShown(), "a fight starting closes bind mode")
+	_G.__inCombat = false
+	AB:SetBindMode(true)
 
 	-- Right-click leaves, and combat refuses.
 	o:GetScript("OnMouseDown")(o, "RightButton")
@@ -26207,15 +26318,13 @@ do
 	_G.__inCombat = false
 
 	-- Bind mode opens from a slash command or the options panel, so the cursor is
-	-- wherever it already was. Over a button, no OnEnter ever fires and that
-	-- overlay never takes keyboard focus - which is the "I had to hover off and
-	-- back on before it would take" report.
-	AB.bindOverlays[1].__mouseOver = true
+	-- wherever it already was. Over a button, no OnEnter ever fires - which was
+	-- the "I had to hover off and back on before it would take" report.
 	AB:SetBindMode(true)
-	check(AB.bindOverlays[1].__propagate == false,
-		"an overlay already under the cursor when bind mode opens is given focus"
-		.. " without waiting for the mouse to move")
-	AB.bindOverlays[1].__mouseOver = nil
+	press(AB.bindOverlays[1], "K")
+	check(_G.__bindingSet.ACTIONBUTTON1 == "K",
+		"a button already under the cursor when bind mode opens takes a key"
+		.. " without the mouse moving")
 	AB:SetBindMode(false)
 
 	SetBinding("1", "ACTIONBUTTON1")
@@ -29503,6 +29612,20 @@ do
 	check(CV:Clear(e) == nil and #_G.__deleted == 1,
 		"an item that moved or changed is not removed")
 	_G.__hardware = false
+
+	-- In a fight the client blocks the delete (#12): nothing is touched, and the
+	-- question comes back once the fight is over, so the delete gets its click.
+	check(CV:RoomList()[1] ~= nil, "there is still something to offer")
+	_G.__inCombat = true
+	_G.__hardware = true
+	CV:MakeRoom()
+	_G.__hardware = false
+	check(#_G.__deleted == 1 and not A.Widgets.ConfirmShown() and _G.__cursor == nil,
+		"a press in a fight deletes nothing and picks nothing up")
+	_G.__inCombat = false
+	check(A.Widgets.ConfirmShown() and #_G.__deleted == 1,
+		"when the fight ends it asks again rather than deleting by itself")
+	A.Widgets.CloseConfirm()
 
 	-- With a merchant open it sells instead.
 	_G.MerchantFrame:Show()
@@ -37063,11 +37186,36 @@ section("party controls: the marks go on your target", function()
 		-- (Joe, 2026-10-24: "markers out of combat only").
 		check(p.worldWells and p:IsProtected(),
 			"out of a fight it carries the secure world markers")
+		local marksBefore = _G.__partyCalls.marks
 		_G.__inCombat = true
 		check(not p:IsProtected() and p.worldWells[1]:GetParent() ~= p.worldBox
 			and p.worldWells[1]:GetNumPoints() == 0
-			and p.wells[1]:GetParent() ~= p.markBox and p.wells[1]:GetNumPoints() == 0,
+			and p.wells[1]:GetParent() ~= p.markBox,
 			"and in one nothing protected hangs from it, so it opens and shuts in a fight")
+		-- THE MARKS STAY USABLE (Joe, 2026-11-27: a tank moves the skull onto
+		-- an add mid-fight): a strip of their own beside the node, pinned to
+		-- UIParent so neither the node nor the trunk is locked by it.
+		local s = GT.strip
+		local _, rel = s:GetPoint(1)
+		check(s:IsShown() and p.wells[1]:GetParent() == s.box and p.clear:GetParent() == s.box
+			and p.wells[1]:GetNumPoints() > 0 and rel == UIParent
+			and not node.button:IsProtected() and not t.frame:IsProtected(),
+			"the target marks move to a strip of their own for the fight")
+		local x1, y1 = A.Movers.PointAt(p.wells[1], "CENTER")
+		local x2, y2 = A.Movers.PointAt(p.wells[2], "CENTER")
+		local xc, yc = A.Movers.PointAt(p.clear, "CENTER")
+		check(math.abs(x1 - x2) < 0.5 and y2 < y1 and math.abs(xc - x1) < 0.5 and yc < y2
+			and s:GetWidth() < s:GetHeight(),
+			"one narrow column, skull first and Clear last, not the panel's grid")
+		check(node.lit and node.button.junction:IsShown(),
+			"and the Party node is lit with its junction, the strip hanging off it")
+		local sl = A.Movers.PointAt(s, "LEFT")
+		local nr = A.Movers.PointAt(node.button, "RIGHT")
+		local want = 8 * node.button:GetEffectiveScale() / UIParent:GetEffectiveScale()
+		check(sl and nr and math.abs(sl - nr - want) < 0.5 and sl < sr,
+			"close in beside the node, nearer than a branch (" .. tostring(sl and sl - nr) .. ")")
+		_G.__leftClick(p.wells[1])
+		check(_G.__partyCalls.marks == marksBefore + 1, "and a mark can be set from it mid-fight")
 		-- The fight's first event shut it, as it shuts every open transient
 		-- branch (Trunk SetQuiet); it opens again in the fight.
 		local blockedBefore = _G.__blocked
@@ -37079,8 +37227,18 @@ section("party controls: the marks go on your target", function()
 		check(not p:IsShown() and _G.__blocked == blockedBefore, "and shut again in it")
 		GT:TogglePanel()
 		_G.__inCombat = false
-		check(p.worldWells[1]:GetParent() == p.worldBox and p.worldBox:IsShown(),
-			"and they are back when it ends")
+		check(p.worldWells[1]:GetParent() == p.worldBox and p.worldBox:IsShown()
+			and p.wells[1]:GetParent() == p.markBox and not s:IsShown()
+			and not (node.lit and not p:IsShown()),
+			"and they are back when it ends, the strip gone")
+		-- Turned off, the marks just sit the fight out.
+		A.Config:Module("toolbox").fightMarks = false
+		_G.__inCombat = true
+		check(not s:IsShown() and p.wells[1]:GetParent() == GT.park,
+			"with the setting off, no strip in a fight")
+		_G.__inCombat = false
+		A.Config:Module("toolbox").fightMarks = true
+		GT:TogglePanel()
 		A:GetModule("toolbox"):SetOpen(true, nil, "menu")
 		check(not p:IsShown(), "opening another Toolbox branch shuts it: one at a time")
 		GT:TogglePanel()

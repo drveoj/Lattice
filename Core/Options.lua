@@ -366,6 +366,9 @@ local function ToolboxGroup()
 		labelsOnHover = toggle(L.options.trunk.labels_on_hover.name,
 			L.options.trunk.labels_on_hover.desc, { "modules", "toolbox", "labelsOnHover" },
 			{ after = "none", onSet = function() A.Trunk:Get("toolbox"):Extend() end }),
+		fightMarks = toggle(L.options.toolbox.fight_marks.name,
+			L.options.toolbox.fight_marks.desc, { "modules", "toolbox", "fightMarks" },
+			{ after = "none", defaultTrue = true }),
 
 		widgetsHeader = header(L.options.toolbox.widgets_header),
 		widgetsNote = note(A.F(L.options.toolbox.widgets_note, A.Hi(L.options.toolbox.libdatabroker_data_sources))

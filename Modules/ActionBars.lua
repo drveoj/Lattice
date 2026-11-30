@@ -92,6 +92,8 @@ for i = 1, NUM_ACTIONS_PER_PAGE do
 	_G["BINDING_NAME_AETHERUI_BAR2BUTTON" .. i] = "Bar 2 Button " .. i
 end
 
+local function BarName(bar) return A.Config:BarLabel({ id = bar.id }) end
+
 local function BindingPrefix(barCfg)
 	if barCfg.binding then return barCfg.binding end
 	if barCfg.kind ~= "action" then return BINDING_FOR_KIND[barCfg.kind] end
@@ -338,11 +340,7 @@ end
 -- ---------------------------------------------------------------------------
 
 local function UseKeyDown()
-	if GetCVarBool then
-		local ok, v = pcall(GetCVarBool, "ActionButtonUseKeyDown")
-		if ok then return v end
-	end
-	return false
+	return GetCVarBool and GetCVarBool("ActionButtonUseKeyDown") and true or false
 end
 
 --- The key chip: the binding at the button's top left (3, 2), on a solid
@@ -390,10 +388,10 @@ end
 local function ApplyPickupModifier(b)
 	if InCombatLockdown() then return end
 	for _, mod in ipairs({ "shift", "ctrl", "alt" }) do
-		pcall(b.SetAttribute, b, mod .. "-type1", nil)
+		b:SetAttribute(mod .. "-type1", nil)
 	end
 	local mod = PickupModifier()
-	if mod then pcall(b.SetAttribute, b, mod .. "-type1", "") end
+	if mod then b:SetAttribute(mod .. "-type1", "") end
 end
 
 local function BuildButton(bar, index)
@@ -416,10 +414,8 @@ local function BuildButton(bar, index)
 	-- each region and hide whatever actually exists.
 	for _, getter in ipairs({ "GetNormalTexture", "GetHighlightTexture",
 		"GetPushedTexture", "GetCheckedTexture", "GetDisabledTexture" }) do
-		if b[getter] then
-			local ok, tex = pcall(b[getter], b)
-			if ok and tex then tex:SetAlpha(0); tex:Hide() end
-		end
+		local tex = b[getter] and b[getter](b)
+		if tex then tex:SetAlpha(0); tex:Hide() end
 	end
 
 	b.hotkey = KeyChip(b)
@@ -429,10 +425,10 @@ local function BuildButton(bar, index)
 	-- the sweep inside the slot silhouette instead of clipping it into a square.
 	local cd = CreateFrame("Cooldown", name .. "Cooldown", b, "CooldownFrameTemplate")
 	cd:SetAllPoints(b)
-	pcall(cd.SetSwipeTexture, cd, Media.texture.slotMask)
-	pcall(cd.SetSwipeColor, cd, 0.02, 0.01, 0.06, 0.72)
-	pcall(cd.SetDrawEdge, cd, false)
-	pcall(cd.SetDrawBling, cd, false)
+	cd:SetSwipeTexture(Media.texture.slotMask)
+	cd:SetSwipeColor(0.02, 0.01, 0.06, 0.72)
+	cd:SetDrawEdge(false)
+	cd:SetDrawBling(false)
 	-- The Cooldown draws the countdown, because ours would have to read a secret.
 	-- Two seconds is the old "no number for a 1.5s global" rule; the client
 	-- applies it to the total duration, so we never compare anything (ElvUI
@@ -501,12 +497,12 @@ local function BuildSpecialButton(bar, index, template)
 	local cfg = A.Config:Module("actionbars")
 	local name = ("AetherUIBar%sButton%d"):format(bar.id, index)
 
-	local ok, b = pcall(CreateFrame, "CheckButton", name, bar.header, template)
-	if not ok or not b then return nil end
+	if not A.HasTemplate(template) then return nil end
+	local b = CreateFrame("CheckButton", name, bar.header, template)
 
 	b:SetID(index)
 	b:SetSize(cfg.size, cfg.size)
-	pcall(b.RegisterForClicks, b, UseKeyDown() and "AnyDown" or "AnyUp")
+	b:RegisterForClicks(UseKeyDown() and "AnyDown" or "AnyUp")
 
 	-- The template's regions are named after the button and would draw over the
 	-- glass. Hide rather than remove: the template's own code may still reference
@@ -517,15 +513,13 @@ local function BuildSpecialButton(bar, index, template)
 		local region = _G[name .. suffix]
 		if region then
 			if region.SetAlpha then region:SetAlpha(0) end
-			if region.Hide then pcall(region.Hide, region) end
+			if region.Hide then region:Hide() end
 		end
 	end
 	for _, getter in ipairs({ "GetNormalTexture", "GetHighlightTexture",
 		"GetPushedTexture", "GetCheckedTexture", "GetDisabledTexture" }) do
-		if b[getter] then
-			local gok, tex = pcall(b[getter], b)
-			if gok and tex then tex:SetAlpha(0); tex:Hide() end
-		end
+		local tex = b[getter] and b[getter](b)
+		if tex then tex:SetAlpha(0); tex:Hide() end
 	end
 
 	W.DecorateSlot(b, cfg.size)
@@ -534,8 +528,8 @@ local function BuildSpecialButton(bar, index, template)
 	cd:SetAllPoints(b)
 	if cd.SetDrawEdge then cd:SetDrawEdge(false) end
 	if cd.SetHideCountdownNumbers then cd:SetHideCountdownNumbers(true) end
-	if cd.SetSwipeTexture then pcall(cd.SetSwipeTexture, cd, Media.texture.slotMask) end
-	if cd.SetSwipeColor then pcall(cd.SetSwipeColor, cd, 0, 0, 0, 0.65) end
+	if cd.SetSwipeTexture then cd:SetSwipeTexture(Media.texture.slotMask) end
+	if cd.SetSwipeColor then cd:SetSwipeColor(0, 0, 0, 0.65) end
 	b.cd = cd
 
 	local cdText = W.Text(b, "stack", "CENTER")
@@ -633,10 +627,11 @@ local function UpdatePetButton(b)
 	-- the spell rather than with the action, so it is asked for asynchronously
 	-- the way the client asks. Absent, the tooltip is simply a line shorter.
 	b.tooltipSubtext = nil
-	if spellID and Spell and Spell.CreateFromSpellID then
-		local ok, spell = pcall(Spell.CreateFromSpellID, Spell, spellID)
-		if ok and spell and spell.ContinueWithCancelOnSpellLoad then
-			pcall(spell.ContinueWithCancelOnSpellLoad, spell, function()
+	if spellID and not A.IsSecret(spellID) and Spell and Spell.CreateFromSpellID then
+		local spell = Spell:CreateFromSpellID(spellID)
+		-- ContinueWithCancelOnSpellLoad errors on an empty spell (Spell.lua:61).
+		if spell and spell.ContinueWithCancelOnSpellLoad and not spell:IsSpellEmpty() then
+			spell:ContinueWithCancelOnSpellLoad(function()
 				b.tooltipSubtext = spell:GetSpellSubtext()
 			end)
 		end
@@ -812,14 +807,13 @@ local function LayoutBar(bar)
 		-- An adopted Blizzard button is protected; moving it mid-fight is not
 		-- ours to do. It keeps its last position until the fight ends.
 		if not (b.__aetherAdopted and InCombatLockdown()) then
-			pcall(b.SetSize, b, size, size)
-			pcall(b.ClearAllPoints, b)
-			pcall(b.SetPoint, b, "TOPLEFT", bar.header, "TOPLEFT",
-				col * (size + gap), -row * (size + gap))
+			b:SetSize(size, size)
+			b:ClearAllPoints()
+			b:SetPoint("TOPLEFT", bar.header, "TOPLEFT", col * (size + gap), -row * (size + gap))
 			if stack then
 				local spec = bar.specs and bar.specs[i]
 				local over = (spec and spec.label == "extra") and 1 or 3
-				pcall(b.SetFrameLevel, b, bar.header:GetFrameLevel() + over)
+				b:SetFrameLevel(bar.header:GetFrameLevel() + over)
 			end
 		end
 		if b.glow then b.glow:SetSize(size * 2, size * 2) end
@@ -877,48 +871,45 @@ local ADOPTED = {
 --- Take over one of Blizzard's own buttons.
 --
 --  Reparenting a protected frame is itself protected, so this only ever runs out
---  of combat; the caller replays it on PLAYER_REGEN_ENABLED. Everything is
---  guarded because the whole point is that we do not know which of these names
---  this client actually has.
+--  of combat; the caller replays it on PLAYER_REGEN_ENABLED. We do not know
+--  which of these names this client has, so each is looked up first.
 local function AdoptButton(bar, spec)
 	local f
 	for _, name in ipairs(spec.names) do
 		if _G[name] then f = _G[name] break end
 	end
-	if not f then return nil end
+	if not f or f:IsForbidden() then return nil end
 	if InCombatLockdown() then return nil end
 
 	local cfg = A.Config:Module("actionbars")
-	if not pcall(f.SetParent, f, bar.header) then return nil end
-	pcall(f.ClearAllPoints, f)
-	pcall(f.SetSize, f, cfg.size, cfg.size)
+	f:SetParent(bar.header)
+	f:ClearAllPoints()
+	f:SetSize(cfg.size, cfg.size)
 
 	-- The extra action button wears a large ornate ring that reads as a foreign
-	-- object on the glass. Take it off if it is there; keep the icon.
+	-- object on the glass. Take it off if it is there; keep the icon. Its
+	-- SetTexture is left alone: nil throws on Era (see BuildButton).
 	for _, key in ipairs({ "style", "Style", "NormalTexture" }) do
 		local region = f[key]
-		if region and region.SetTexture then pcall(region.SetTexture, region, nil) end
-		if region and region.Hide then pcall(region.Hide, region) end
+		if type(region) == "table" and region.Hide then
+			if region.SetAlpha then region:SetAlpha(0) end
+			region:Hide()
+		end
 	end
-	local ring = _G[(f.GetName and f:GetName() or "") .. "Style"]
-	if ring and ring.Hide then pcall(ring.Hide, ring) end
+	local ring = _G[(f:GetName() or "") .. "Style"]
+	if ring and ring.Hide then ring:Hide() end
 
 	-- Its own textures as well as its named regions: the gold square that ended
 	-- up floating on screen was the button's plain NormalTexture, left behind
 	-- after the ornate ring was taken off.
 	for _, getter in ipairs({ "GetNormalTexture", "GetHighlightTexture",
 		"GetPushedTexture", "GetCheckedTexture", "GetDisabledTexture" }) do
-		if f[getter] then
-			local gok, tex = pcall(f[getter], f)
-			if gok and tex then
-				pcall(tex.SetAlpha, tex, 0)
-				pcall(tex.Hide, tex)
-			end
-		end
+		local tex = f[getter] and f[getter](f)
+		if tex then tex:SetAlpha(0); tex:Hide() end
 	end
 
 	-- Adopted down. Nothing here is on screen until the game says it has a job.
-	pcall(f.Hide, f)
+	f:Hide()
 	f.__aetherAdopted = true
 	f.__aetherWanted = false
 	return f
@@ -981,10 +972,10 @@ local function ApplyPaging(bar)
 		end
 		-- Registered afresh each time, because the fallback page is in the
 		-- driver and a repage changes it.
-		pcall(RegisterStateDriver, bar.header, "page", PagingDriver(bar))
+		RegisterStateDriver(bar.header, "page", PagingDriver(bar))
 		bar.paged = true
 	elseif bar.paged then
-		pcall(UnregisterStateDriver, bar.header, "page")
+		UnregisterStateDriver(bar.header, "page")
 		bar.header:SetAttribute("_onstate-page", nil)
 		for i, b in ipairs(bar.buttons) do
 			b:SetAttribute("_childupdate-actionpage", nil)
@@ -1053,7 +1044,7 @@ local function BuildBar(barCfg)
 	-- The pet bar comes and goes with the pet, and that has to keep working in
 	-- combat - so it is a secure visibility driver rather than a Lua Show/Hide.
 	if bar.kind == "pet" and RegisterStateDriver then
-		pcall(RegisterStateDriver, bar.dock, "visibility", "[pet] show; hide")
+		RegisterStateDriver(bar.dock, "visibility", "[pet] show; hide")
 		-- The driver itself, as DriveVisibility records it.
 		bar.visibilityDriven = "[pet] show; hide"
 	end
@@ -1106,11 +1097,11 @@ local function DriveVisibility(bar, on)
 	if not driver then return end
 	if on then
 		if bar.visibilityDriven ~= driver then
-			pcall(RegisterStateDriver, bar.dock, "visibility", driver)
+			RegisterStateDriver(bar.dock, "visibility", driver)
 			bar.visibilityDriven = driver
 		end
 	elseif bar.visibilityDriven then
-		pcall(UnregisterStateDriver, bar.dock, "visibility")
+		UnregisterStateDriver(bar.dock, "visibility")
 		bar.visibilityDriven = false
 	end
 end
@@ -1159,12 +1150,12 @@ local function UpdateExtraBars()
 					local spec = bar.specs and bar.specs[i]
 					local want = (spec and spec.relevant) and spec.relevant() or false
 					if spec and spec.label == "extra" then
-						if not fight and not b:IsShown() then pcall(b.Show, b) end
+						if not fight and not b:IsShown() then b:Show() end
 						local a = want and 1 or 0
 						if b:GetAlpha() ~= a then b:SetAlpha(a) end
 					elseif b.__aetherWanted ~= want and not fight then
 						b.__aetherWanted = want
-						if want then pcall(b.Show, b) else pcall(b.Hide, b) end
+						b:SetShown(want)
 					end
 				end
 				if not fight then DriveVisibility(bar, bar.cfg.enabled ~= false) end
@@ -1180,10 +1171,11 @@ local function UpdateExtraBars()
 					if want and bar.cfg.enabled ~= false then any = true end
 					if b.__aetherWanted ~= want and not InCombatLockdown() then
 						b.__aetherWanted = want
-						if want then pcall(b.Show, b) else pcall(b.Hide, b) end
+						b:SetShown(want)
 					end
 				end
-				if any ~= bar.__shown then
+				-- The dock holds secure buttons, so it is protected too.
+				if any ~= bar.__shown and not InCombatLockdown() then
 					bar.__shown = any
 					if any then bar.dock:Show() else bar.dock:Hide() end
 				end
@@ -1215,6 +1207,10 @@ function AB:ApplyBindings()
 	-- this function is compiled.
 	if AB.ClearBlizzardBindings then AB.ClearBlizzardBindings() end
 
+	-- ONE BAR PER BINDING NAME. Two bars on the same page read the same keys,
+	-- and two owners overriding one key leave the client to pick the button.
+	-- The first bar keeps them; the other is told and gets none.
+	local claimed = {}
 	for _, bar in ipairs(AB.bars) do
 		ClearOverrideBindings(bar.header)
 
@@ -1223,18 +1219,29 @@ function AB:ApplyBindings()
 		-- them left bar 3's keys casting bar 3's spells, unseen, after it was
 		-- turned off and until the next reload. Bind mode already skipped it.
 		local prefix = bar.cfg.enabled ~= false and BindingPrefix(bar.cfg) or nil
+		local owner = prefix and claimed[prefix]
+		if owner and owner ~= bar then
+			AB.__sharedWarned = AB.__sharedWarned or {}
+			if not AB.__sharedWarned[bar.id] then
+				AB.__sharedWarned[bar.id] = true
+				A:Print(A.Bad(A.F(L.bars.bind.shared_page, BarName(bar), BarName(owner))))
+			end
+			prefix = nil
+		elseif prefix then
+			claimed[prefix] = bar
+		end
+		bar.bindPrefix = prefix
 		for i, b in ipairs(bar.buttons) do
-			if not prefix then break end
-			local bindingName = prefix .. i
-			local key1, key2 = GetBindingKey(bindingName)
-			b._keyText = key1 or key2
-
-			for _, key in ipairs({ key1, key2 }) do
-				if key and key ~= "" then
+			-- Every key the client holds for the slot, not the first two.
+			local keys = prefix and { GetBindingKey(prefix .. i) } or {}
+			b._keyText = keys[1]
+			for _, key in ipairs(keys) do
+				if key ~= "" then
 					SetOverrideBindingClick(bar.header, false, key, b:GetName(), "LeftButton")
 				end
 			end
-			UpdateBinding(b)
+			-- The extra bar's buttons carry no key chip.
+			if b.hotkey then UpdateBinding(b) end
 		end
 	end
 end
@@ -1267,9 +1274,25 @@ local function KeyString(key)
 	return prefix .. key
 end
 
+--- The name ApplyBindings gave this bar, so bind mode writes exactly the keys
+--  the bar reads; none for a bar that shares another's page.
 local function BindingNameFor(bar, index)
-	local prefix = BindingPrefix(bar.cfg)
+	local prefix = bar.bindPrefix
 	return prefix and (prefix .. index) or nil
+end
+
+--- What a binding name is called in chat: the bar and slot when it is one of
+--  ours, else the client's own name for it.
+local function BindingLabel(name)
+	for _, o in ipairs(AB.bindOverlays or {}) do
+		if o.bindingName == name and o.label then return o.label end
+	end
+	return _G["BINDING_NAME_" .. name] or name
+end
+
+--- Save the set that is in use, account or character.
+local function SaveKeys()
+	if SaveBindings and GetCurrentBindingSet then SaveBindings(GetCurrentBindingSet()) end
 end
 
 local function BindOverlayText(overlay)
@@ -1284,6 +1307,20 @@ local function BindOverlayText(overlay)
 	W.Color(overlay.text, key and Palette.c.text or Palette.c.textFaint)
 end
 
+local function AfterChange()
+	SaveKeys()
+	AB:ApplyBindings()
+	AB:RefreshAll()
+	for _, o in ipairs(AB.bindOverlays or {}) do BindOverlayText(o) end
+end
+
+--- The key goes on this button and is its only key.
+--
+--  REPLACED, NOT ADDED. SetBinding adds a key to an action that already has
+--  one, so the old key went on working and the slot still showed it - the
+--  new key looked as if it had landed nowhere. Blizzard's quick keybind and
+--  EllesmereUI's (EUI_ActionBars_QuickKeybind.lua:136-161) both clear first,
+--  and put the old keys back if the new one is refused.
 local function SetBindingTo(overlay, keyString)
 	if InCombatLockdown() then
 		A:Print(A.Bad(L.common.can_t_change_bindings))
@@ -1291,25 +1328,23 @@ local function SetBindingTo(overlay, keyString)
 	end
 	local name = overlay.bindingName
 	if not name then return end
+	local old = { GetBindingKey(name) }
+	if #old == 1 and old[1] == keyString then return end
 
-	-- Take the key off whatever had it, or you end up with two owners and the
-	-- one the client picks is not the one you meant.
-	local previous = GetBindingAction and GetBindingAction(keyString)
+	local previous = GetBindingAction(keyString)
+	for _, k in ipairs(old) do SetBinding(k, nil) end
+	if not SetBinding(keyString, name) or GetBindingAction(keyString) ~= name then
+		for _, k in ipairs(old) do SetBinding(k, name) end
+		A:Print(A.Bad(A.F(L.bars.bind.refused, ShortKey(keyString))))
+		return AfterChange()
+	end
+
+	A:Print(A.F(L.bars.bind.bound, A.Good(ShortKey(keyString)), overlay.label or name))
+	-- A key can mean one thing: say what it was taken from.
 	if previous and previous ~= "" and previous ~= name then
-		A:Print(A.Dim(A.F(L.bars.bind.taken_from, ShortKey(keyString), previous)))
+		A:Print(A.Dim(A.F(L.bars.bind.taken_from, ShortKey(keyString), BindingLabel(previous))))
 	end
-
-	if not SetBinding(keyString, name) then
-		A:Print(A.Bad(L.bars.set_binding_to.key_can_t_bound))
-		return
-	end
-	A:Print((A.Good("%s") .. " -> %s"):format(ShortKey(keyString), name))
-	if SaveBindings and GetCurrentBindingSet then
-		pcall(SaveBindings, GetCurrentBindingSet())
-	end
-	AB:ApplyBindings()
-	AB:RefreshAll()
-	for _, o in ipairs(AB.bindOverlays or {}) do BindOverlayText(o) end
+	AfterChange()
 end
 
 local function ClearBindingOn(overlay)
@@ -1319,26 +1354,38 @@ local function ClearBindingOn(overlay)
 	end
 	local name = overlay.bindingName
 	if not name then return end
-	local k1, k2 = GetBindingKey(name)
-	for _, k in ipairs({ k1, k2 }) do
-		if k then SetBinding(k, nil) end
-	end
-	if SaveBindings and GetCurrentBindingSet then
-		pcall(SaveBindings, GetCurrentBindingSet())
-	end
-	AB:ApplyBindings()
-	AB:RefreshAll()
-	for _, o in ipairs(AB.bindOverlays or {}) do BindOverlayText(o) end
+	local keys = { GetBindingKey(name) }
+	if #keys == 0 then return end
+	for _, k in ipairs(keys) do SetBinding(k, nil) end
+	-- Said out loud: a key that goes quietly is found missing in a fight.
+	local shown = {}
+	for i, k in ipairs(keys) do shown[i] = ShortKey(k) end
+	A:Print(A.F(L.bars.bind.cleared, A.Bad(table.concat(shown, ", ")), overlay.label or name))
+	AfterChange()
 end
 
 --- Stop a keypress here rather than letting it reach the binding system too.
 --
 --  Has to be called from inside the handler that is dealing with the press: the
 --  client resets propagation for every keyboard event, so a single call on
---  OnEnter covers exactly nothing.
+--  OnEnter covers exactly nothing. Protected in a fight, and bind mode
+--  closes when one starts.
 local function Swallow(frame, propagate)
-	if not frame.SetPropagateKeyboardInput then return end
-	pcall(frame.SetPropagateKeyboardInput, frame, propagate and true or false)
+	if not frame.SetPropagateKeyboardInput or InCombatLockdown() then return end
+	frame:SetPropagateKeyboardInput(propagate and true or false)
+end
+
+--- The overlay under the cursor now, asked of the client at the moment of
+--  the press. None if there is no one answer.
+local function HoveredOverlay()
+	local hit
+	for _, o in ipairs(AB.bindOverlays or {}) do
+		if o:IsShown() and o:IsMouseOver() then
+			if hit then return nil end
+			hit = o
+		end
+	end
+	return hit
 end
 
 local function BuildBindOverlay(button, bindingName)
@@ -1358,41 +1405,27 @@ local function BuildBindOverlay(button, bindingName)
 	o:SetFillColor({ c.accent[1], c.accent[2], c.accent[3], 0.30 })
 	o:SetEdgeColor({ c.accent[1], c.accent[2], c.accent[3], 0.9 })
 
-	-- Keyboard focus follows the mouse: enable it on enter, drop it on leave, so
-	-- exactly one overlay is listening and it is the one under the cursor.
+	-- NO KEYBOARD ON THE OVERLAYS. Each took the keyboard on enter and gave it
+	-- up on leave; one that took it without the mouse ever entering (bind
+	-- mode's own hand-off, on a reused overlay whose rect was stale) never
+	-- gave it back, and from then on caught keys meant for the one under the
+	-- cursor - Shift-4 on bar 2 landed on bar 3 (Joe, 2026-11-29). One catcher
+	-- takes the keys now and asks which overlay is under the cursor.
 	o:SetScript("OnEnter", function(self)
-		self:EnableKeyboard(true)
-		Swallow(self)
 		self:SetEdgeColor({ c.accentDeep[1], c.accentDeep[2], c.accentDeep[3], 1 })
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:SetText(self.bindingName or L.bars.bind.no_binding, 1, 1, 1)
+		GameTooltip:SetText(self.label or L.bars.bind.no_binding, 1, 1, 1)
+		local keys = { self.bindingName and GetBindingKey(self.bindingName) }
+		for i, k in ipairs(keys) do keys[i] = ShortKey(k) end
+		if #keys > 0 then GameTooltip:AddLine(table.concat(keys, ", "), 1, 0.82, 0) end
 		GameTooltip:AddLine(L.bars.bind.press_key, 0.8, 0.8, 0.8)
 		GameTooltip:AddLine(L.bars.bind.escape_clears, 0.6, 0.6, 0.6)
 		GameTooltip:Show()
 	end)
 	o:SetScript("OnLeave", function(self)
-		self:EnableKeyboard(false)
-		Swallow(self, true)
 		self:SetEdgeColor({ c.accent[1], c.accent[2], c.accent[3], 0.9 })
 		GameTooltip:Hide()
 	end)
-
-	-- Swallowed *here*, not only on enter, and this is the whole of the bug that
-	-- made bind mode look broken. `SetPropagateKeyboardInput` is reset by the
-	-- client for each keyboard event, so setting it once on OnEnter left the
-	-- press going to our handler *and* on to the binding system. Binding ctrl-1
-	-- onto bar 3 therefore also fired whatever ctrl-1 already did - hence "it
-	-- says I need a target" - and on bars 1 and 2, where the old binding had
-	-- already been cleared, it just felt like the first press was swallowed.
-	o:SetScript("OnKeyDown", function(self, key)
-		Swallow(self)
-		if key == "ESCAPE" then ClearBindingOn(self) return end
-		local s = KeyString(key)
-		if s then SetBindingTo(self, s) end
-	end)
-
-	-- The key-up half of the same press would otherwise propagate on its own.
-	o:SetScript("OnKeyUp", function(self) Swallow(self) end)
 
 	o:SetScript("OnMouseDown", function(self, button_)
 		if button_ == "RightButton" then
@@ -1415,6 +1448,37 @@ local function BuildBindOverlay(button, bindingName)
 	return o
 end
 
+--- The one frame that takes keys in bind mode. A press binds to the overlay
+--  under the cursor at that moment, or to nothing: away from a button it
+--  goes on to the game, and Escape there leaves bind mode.
+--
+--  Swallowed inside the handler: the client resets propagation for every
+--  keyboard event, so a press set to stop once would still reach the
+--  binding system next time - binding ctrl-1 also cast what ctrl-1 did.
+local function Catcher()
+	if AB.bindCatcher then return AB.bindCatcher end
+	local f = CreateFrame("Frame", nil, UIParent)
+	f:SetFrameStrata("FULLSCREEN_DIALOG")
+	f:SetAllPoints(UIParent)
+	f:EnableMouse(false)
+	f:EnableKeyboard(true)
+	f:Hide()
+	f:SetScript("OnKeyDown", function(self, key)
+		local o = HoveredOverlay()
+		Swallow(self, not o and key ~= "ESCAPE")
+		if not o then
+			if key == "ESCAPE" then AB:SetBindMode(false) end
+			return
+		end
+		if key == "ESCAPE" then return ClearBindingOn(o) end
+		local s = KeyString(key)
+		if s then SetBindingTo(o, s) end
+	end)
+	f:SetScript("OnKeyUp", function(self) Swallow(self, not HoveredOverlay()) end)
+	AB.bindCatcher = f
+	return f
+end
+
 --- Bind mode covers every button on every visible bar with a target you can
 --  hover and type at.
 function AB:SetBindMode(on)
@@ -1424,18 +1488,19 @@ function AB:SetBindMode(on)
 	end
 
 	AB.bindOverlays = AB.bindOverlays or {}
+	local was = AB.bindMode
 	AB.bindMode = on and true or false
 
 	if not on then
-		for _, o in ipairs(AB.bindOverlays) do
-			o:EnableKeyboard(false)
-			Swallow(o, true)
-			o:Hide()
-		end
-		A:Print(L.bars.set_bind_mode.keybind_mode_off)
+		if AB.bindCatcher then AB.bindCatcher:Hide() end
+		for _, o in ipairs(AB.bindOverlays) do o:Hide() end
+		GameTooltip:Hide()
+		if was then A:Print(L.bars.set_bind_mode.keybind_mode_off) end
 		return
 	end
 
+	-- The names bind mode writes are the ones the bars read.
+	AB:ApplyBindings()
 	local n = 0
 	for _, bar in ipairs(AB.bars) do
 		if bar.cfg.enabled ~= false then
@@ -1450,6 +1515,8 @@ function AB:SetBindMode(on)
 						AB.bindOverlays[n] = o
 					end
 					o.button, o.bindingName = b, BindingNameFor(bar, i)
+					o.label = A.F(L.bars.bind.slot, BarName(bar), i)
+					o:ClearAllPoints()
 					o:SetAllPoints(b)
 					BindOverlayText(o)
 					o:Show()
@@ -1458,20 +1525,9 @@ function AB:SetBindMode(on)
 		end
 	end
 	for i = n + 1, #AB.bindOverlays do AB.bindOverlays[i]:Hide() end
-
-	-- Bind mode is entered from a slash command or the options panel, so the
-	-- cursor is wherever it already was. If that happens to be over a button, no
-	-- OnEnter will ever fire and that overlay never takes keyboard focus - which
-	-- is the "I had to hover off and back on again before it would take" report.
-	-- Hand focus to whatever is already underneath.
-	for i = 1, n do
-		local o = AB.bindOverlays[i]
-		if o:IsShown() and o:IsMouseOver() then
-			local enter = o:GetScript("OnEnter")
-			if enter then enter(o) end
-			break
-		end
-	end
+	-- No hand-off to the overlay under the cursor: the catcher asks at each
+	-- press, so a button already under it works without the mouse moving.
+	Catcher():Show()
 
 	A:Print(A.F(L.bars.set_bind_mode.keybind_mode_s_hover,
 		A.Good(L.common.on)) .. "  "
@@ -1553,11 +1609,10 @@ local BLIZZARD_BINDING_OWNERS = {
 
 --- Blizzard marks some frames "forbidden"; *any* method call on one raises
 --  "calling '?' on bad self (Usage: local name = self:GetName())". Check before
---  touching anything, and treat a failed check as forbidden.
+--  touching anything. IsForbidden is the one method that answers on one.
 local function Forbidden(f)
 	if not f or not f.IsForbidden then return false end
-	local ok, forbidden = pcall(f.IsForbidden, f)
-	return (not ok) or forbidden
+	return f:IsForbidden() and true or false
 end
 
 --- Frames that are hidden but NEVER reparented, because Blizzard's own code
@@ -1592,7 +1647,7 @@ local KEEP_PARENT = {
 
 local function Banish(frameName)
 	local f = _G[frameName]
-	if not f then return "absent" end
+	if type(f) ~= "table" or not f.UnregisterAllEvents then return "absent" end
 	if Forbidden(f) then return "forbidden" end
 	-- Out on loan to the Toolbox Menu: it comes back when the branch shuts.
 	if A.lent[f] then return "lent to the menu" end
@@ -1600,14 +1655,10 @@ local function Banish(frameName)
 	-- still offer them (see A:QuietEditModeOutlines).
 	A.banished[f] = true
 
-	-- One pcall each, not one around the lot. Bundling them meant a throw on the
-	-- first call silently skipped the other two, which is exactly how a frame
-	-- ends up still on screen with no error to show for it.
-	pcall(f.UnregisterAllEvents, f)
-	pcall(f.Hide, f)
-	if not KEEP_PARENT[frameName] then
-		pcall(f.SetParent, f, GetHider())
-	end
+	-- Out of combat only (HideBlizzard defers), so none of these is refused.
+	f:UnregisterAllEvents()
+	f:Hide()
+	if not KEEP_PARENT[frameName] then f:SetParent(GetHider()) end
 
 	-- Belt and braces. Blizzard's bar code re-shows these from handlers we can't
 	-- unregister (they fire on a parent, or run out of UIParent_ManageFramePositions),
@@ -1615,7 +1666,7 @@ local function Banish(frameName)
 	-- protected frame mid-fight is itself protected.
 	if not f.__aetherHooked and f.HookScript then
 		f.__aetherHooked = true
-		pcall(f.HookScript, f, "OnShow", function(self)
+		f:HookScript("OnShow", function(self)
 			if not InCombatLockdown() and not A.lent[self] then self:Hide() end
 		end)
 	end
@@ -1633,12 +1684,10 @@ end
 --  drivers check before showing a button again, so setting it keeps the button
 --  down without us having to fight for it every frame.
 local function BanishButton(b)
-	if not b or Forbidden(b) then return end
-	pcall(b.UnregisterAllEvents, b)
-	pcall(b.Hide, b)
-	if not InCombatLockdown() then
-		pcall(b.SetAttribute, b, "statehidden", true)
-	end
+	if not b or Forbidden(b) or InCombatLockdown() then return end
+	b:UnregisterAllEvents()
+	b:Hide()
+	b:SetAttribute("statehidden", true)
 end
 
 --- Blizzard's two action-button dispatchers, quietened.
@@ -1660,8 +1709,9 @@ end
 --  (EllesmereUI's method, EllesmereUIActionBars.lua:2140-2158). Its OnEvent
 --  walks the list with pairs, so a hole is skipped. Undoing it takes a reload.
 local function IsHiddenButton(f)
-	local okName, name = pcall(f.GetName, f)
-	if not (okName and type(name) == "string") then return false end
+	if type(f) ~= "table" or Forbidden(f) or not f.GetName then return false end
+	local name = f:GetName()
+	if type(name) ~= "string" then return false end
 	for _, prefix in ipairs(BLIZZARD_BUTTON_PREFIXES) do
 		if name:match("^" .. prefix .. "%d+$") then return true end
 	end
@@ -1698,15 +1748,15 @@ local function QuietBlizzardDispatchers()
 	-- and UPDATE_EXTRA_ACTIONBAR is what shows the extra-action bar we adopt.
 	local controller = _G.ActionBarController
 	if controller and not Forbidden(controller) then
-		pcall(controller.UnregisterAllEvents, controller)
-		pcall(controller.RegisterEvent, controller, "SETTINGS_LOADED")
-		pcall(controller.RegisterEvent, controller, "UPDATE_EXTRA_ACTIONBAR")
+		controller:UnregisterAllEvents()
+		controller:RegisterEvent("SETTINGS_LOADED")
+		controller:RegisterEvent("UPDATE_EXTRA_ACTIONBAR")
 	end
 
 	local actions, buttons = _G.ActionBarActionEventsFrame, _G.ActionBarButtonEventsFrame
-	if actions and not Forbidden(actions) then pcall(actions.UnregisterAllEvents, actions) end
+	if actions and not Forbidden(actions) then actions:UnregisterAllEvents() end
 	if buttons and not Forbidden(buttons) then
-		for _, e in ipairs(DISPATCH_DROPPED) do pcall(buttons.UnregisterEvent, buttons, e) end
+		for _, e in ipairs(DISPATCH_DROPPED) do buttons:UnregisterEvent(e) end
 		if not AB._dispatchHooked and buttons.RegisterFrame and hooksecurefunc then
 			AB._dispatchHooked = true
 			hooksecurefunc(buttons, "RegisterFrame", function(_, f) DropHiddenButtons(f) end)
@@ -1726,7 +1776,8 @@ local function ClearBlizzardBindings()
 	for _, name in ipairs(BLIZZARD_BINDING_OWNERS) do
 		local f = _G[name]
 		if f and not Forbidden(f) then
-			if pcall(ClearOverrideBindings, f) then cleared = cleared + 1 end
+			ClearOverrideBindings(f)
+			cleared = cleared + 1
 		end
 	end
 	return cleared
@@ -1786,8 +1837,7 @@ function AB:HideBlizzard()
 		local b = _G["ActionButton" .. i]
 		local p = b and not Forbidden(b) and b.GetParent and b:GetParent()
 		while p and p ~= UIParent and p ~= GetHider() and not Forbidden(p) do
-			local okName, pn = pcall(p.GetName, p)
-			pn = okName and pn or nil
+			local pn = p:GetName()
 			if pn and report[pn] == nil then
 				report[pn] = Banish(pn) .. " (via ActionButton" .. i .. ")"
 			end
@@ -1809,16 +1859,12 @@ function AB:HideBlizzard()
 	local function sweep(frame, depth)
 		if depth > 2 or Forbidden(frame) or not frame.GetChildren then return end
 
-		local ok, children = pcall(function() return { frame:GetChildren() } end)
-		if not ok then return end
-
-		for _, child in ipairs(children) do
+		for _, child in ipairs(A.Children(frame)) do
 			-- UIParent's children include forbidden frames (the in-game shop,
 			-- among others). Reading so much as a name off one throws, so this
 			-- guard has to come before every single access.
 			if not Forbidden(child) then
-				local okName, n = pcall(child.GetName, child)
-				n = okName and n or nil
+				local n = child:GetName()
 
 				-- never touch our own frames
 				if n and not n:find("^" .. ADDON) and report[n] == nil then
@@ -2448,6 +2494,12 @@ function AB:RegisterEvents()
 	A:RegisterEvent(self, "PLAYER_CONTROL_GAINED", petUpdate)
 	A:RegisterEvent(self, "PLAYER_FARSIGHT_FOCUS_CHANGED", petUpdate)
 
+	-- Bind mode closes as a fight starts: its overlays sit over the buttons
+	-- and take the clicks, and a binding cannot be written in one anyway.
+	A:RegisterEvent(self, "PLAYER_REGEN_DISABLED", function()
+		if AB.bindMode then AB:SetBindMode(false) end
+	end)
+
 	-- Anything we had to defer because it landed mid-fight.
 	A:RegisterEvent(self, "PLAYER_REGEN_ENABLED", function()
 		if AB._hidePending then AB:HideBlizzard() end
@@ -2466,7 +2518,7 @@ function AB:RegisterEvents()
 	A:RegisterEvent(self, "CVAR_UPDATE", function(_, _, name)
 		if name == "ActionButtonUseKeyDown" and not InCombatLockdown() then
 			ForEachButton(function(b)
-				pcall(b.RegisterForClicks, b, UseKeyDown() and "AnyDown" or "AnyUp")
+				b:RegisterForClicks(UseKeyDown() and "AnyDown" or "AnyUp")
 				if not b.aether and not b.__aetherAdopted then ApplyPickupModifier(b) end
 			end)
 		end
@@ -2478,7 +2530,7 @@ function AB:OnDisable()
 		if not InCombatLockdown() then
 			ClearOverrideBindings(bar.header)
 			if bar.visibilityDriven and UnregisterStateDriver then
-				pcall(UnregisterStateDriver, bar.dock, "visibility")
+				UnregisterStateDriver(bar.dock, "visibility")
 				bar.visibilityDriven = nil
 			end
 		end

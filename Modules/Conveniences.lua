@@ -159,6 +159,13 @@ function CV:RoomReason(e)
 end
 
 function CV:Clear(e)
+	-- The client blocks the delete in a fight (#12), and it needs a click, so
+	-- ask again once the fight is over.
+	if InCombatLockdown() and not (_G.MerchantFrame and _G.MerchantFrame:IsShown()) then
+		self._askAfterFight = true
+		A:Print(L.conveniences.make_room.after_fight)
+		return nil
+	end
 	local B = A:GetModule("bags")
 	local what = B and B:ClearSlot(e)
 	if what == "sold" then
@@ -243,6 +250,11 @@ function CV:OnEnable()
 		else
 			B:SellJunk()
 		end
+	end)
+	A:RegisterEvent(self, "PLAYER_REGEN_ENABLED", function()
+		if not CV._askAfterFight then return end
+		CV._askAfterFight = nil
+		CV:MakeRoom(true)
 	end)
 	A:RegisterEvent(self, "MERCHANT_CLOSED", function()
 		local B = A:GetModule("bags")

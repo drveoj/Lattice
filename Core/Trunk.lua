@@ -794,8 +794,11 @@ function Proto:Toggle(key)
 end
 
 --- Put a branch panel beside a node: its trunk-side edge at the stub's end,
---  centred on the node, kept on the screen.
-function Proto:Place(key, panel)
+--  centred on the node, kept on the screen. `free` pins it to UIParent where
+--  the node is now, for a panel that holds secure buttons through a fight:
+--  anchored to the node, it would lock the node too. `reach`, in the node's
+--  units, puts it that far off the node instead of at the stub's end.
+function Proto:Place(key, panel, free, reach)
 	local node = self:Node(key)
 	local b = node and node.button
 	if not (b and b:IsShown() and panel) then return false end
@@ -818,12 +821,21 @@ function Proto:Place(key, panel)
 	-- texture, and a panel holding a secure button (the Party branch's world
 	-- markers) is protected - the client refuses to anchor one to a region.
 	-- The stub is in the node's units, the offset in the panel's.
-	local stub = STUB * (b:GetEffectiveScale() or 1) / (panel:GetEffectiveScale() or 1)
+	local k0 = (b:GetEffectiveScale() or 1) / (panel:GetEffectiveScale() or 1)
+	local out = reach and reach * k0 or (STUB * k0 + JUNCTION / 2)
 	panel:ClearAllPoints()
-	if (self.side or -1) < 0 then
-		panel:SetPoint("RIGHT", b, "LEFT", -(stub + JUNCTION / 2), dy)
+	local left = (self.side or -1) < 0
+	local x = left and -out or out
+	if free then
+		local bx, by = A.Movers.PointAt(b, left and "LEFT" or "RIGHT")
+		if not bx then return false end
+		bx, by = bx - (UIParent:GetLeft() or 0), by - (UIParent:GetBottom() or 0)
+		local k = (panel:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+		panel:SetPoint(left and "RIGHT" or "LEFT", UIParent, "BOTTOMLEFT", bx / k + x, by / k + dy)
+	elseif left then
+		panel:SetPoint("RIGHT", b, "LEFT", x, dy)
 	else
-		panel:SetPoint("LEFT", b, "RIGHT", stub + JUNCTION / 2, dy)
+		panel:SetPoint("LEFT", b, "RIGHT", x, dy)
 	end
 	if panel.SetClampedToScreen then panel:SetClampedToScreen(true) end
 	return true
