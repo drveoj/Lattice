@@ -553,8 +553,9 @@ function TB:OnEnable()
 	local ldb = LibStub and LibStub("LibDataBroker-1.1", true)
 	if ldb and ldb.RegisterCallback and not self._ldbHooked then
 		self._ldbHooked = true
-		pcall(ldb.RegisterCallback, self, "LibDataBroker_AttributeChanged",
-			function() TB:RefreshWidgets() end)
+		local ok, err = xpcall(ldb.RegisterCallback, A.Trace, self,
+			"LibDataBroker_AttributeChanged", function() TB:RefreshWidgets() end)
+		if not ok then A:Caught("toolbox LDB callback", err) end
 	end
 
 	A.Launchers:StartScanning({ [self.root] = true, [Trunk():Frame()] = true })
@@ -777,8 +778,7 @@ function TB:RefreshProviders(only)
 			local obj = self._published[p.key]
 			local fn  = self.VALUES[p.key]
 			if obj and fn then
-				local ok, v = pcall(fn)
-				local text = (ok and v) or "—"
+				local text = fn() or "—"
 				if obj.value ~= text then
 					obj.value = text
 					obj.text  = text
@@ -959,8 +959,7 @@ function TB:TileState(tile)
 		return t[k] ~= false
 	end
 	if tile.kind == "mode" then
-		local ok, v = pcall(tile.get)
-		return ok and v and true or false
+		return tile.get() and true or false
 	end
 	return nil
 end
@@ -1010,8 +1009,7 @@ function TB:ToggleTile(tile)
 		return true
 	end
 	if tile.kind == "mode" then
-		local ok, done = pcall(tile.set, want)
-		if not ok or done == false then return false end
+		if tile.set(want) == false then return false end
 		-- Both modes are things you do to the screen, so the branch gets out
 		-- of the way when one is switched on.
 		if want then self:CloseAll() end
@@ -1294,8 +1292,7 @@ FILL.addons = function(self, p)
 		-- the letter is the ordinary case.
 		local icon = r.entry and r.entry.obj and r.entry.obj.icon
 		if not icon and C_AddOns and C_AddOns.GetAddOnMetadata then
-			local ok, v = pcall(C_AddOns.GetAddOnMetadata, r.name, "IconTexture")
-			if ok then icon = v end
+			icon = C_AddOns.GetAddOnMetadata(r.name, "IconTexture")
 		end
 		if icon then
 			row.icon:SetTexture(icon)
@@ -1333,7 +1330,7 @@ FILL.addons = function(self, p)
 		p.arrow:ClearAllPoints()
 		p.arrow:SetPoint("RIGHT", p.head.hint, "LEFT", -4, 0)
 		if p.arrow.SetRotation then
-			pcall(p.arrow.SetRotation, p.arrow, self._addonsMore > 0 and 0 or math.pi)
+			p.arrow:SetRotation(self._addonsMore > 0 and 0 or math.pi)
 		end
 		p.arrow:SetVertexColor(c.text[1], c.text[2], c.text[3], 0.55)
 		p.head.strand:ClearAllPoints()
@@ -1460,14 +1457,14 @@ function TB:LayoutPins()
 			-- minimap ring, and a pinned SmartBuff left its node that way
 			-- (2026-10-12). LA:Place puts it back whenever that happens.
 			LA:Place(e, function()
-				pcall(LA.RawSetParent, b, host)
-				pcall(LA.RawClearAllPoints, b)
-				pcall(LA.RawSetPoint, b, "CENTER", host, "CENTER", 0, 0)
-				pcall(LA.RawSetSize, b, PIN, PIN)
-				if b.SetFrameStrata then pcall(b.SetFrameStrata, b, host:GetFrameStrata()) end
-				if b.SetFrameLevel then pcall(b.SetFrameLevel, b, host:GetFrameLevel() + 5) end
-				if b.SetAlpha then pcall(b.SetAlpha, b, 1) end
-				if b.EnableMouse then pcall(b.EnableMouse, b, true) end
+				LA.RawSetParent(b, host)
+				LA.RawClearAllPoints(b)
+				LA.RawSetPoint(b, "CENTER", host, "CENTER", 0, 0)
+				LA.RawSetSize(b, PIN, PIN)
+				if b.SetFrameStrata then b:SetFrameStrata(host:GetFrameStrata()) end
+				if b.SetFrameLevel then b:SetFrameLevel(host:GetFrameLevel() + 5) end
+				if b.SetAlpha then b:SetAlpha(1) end
+				if b.EnableMouse then b:EnableMouse(true) end
 			end)
 		end
 	end
@@ -1488,15 +1485,13 @@ end
 -- ---------------------------------------------------------------------------
 
 --- Whether this character can open the talent window at all: below level 10
---  the client's own toggle silently does nothing. A client that will not
---  answer gets the door.
+--  the client's own toggle silently does nothing. A client without the
+--  question gets the door.
 local function CanUseTalents()
 	local S = _G.C_SpecializationInfo
 	local fn = S and S.CanPlayerUseTalentUI
 	if type(fn) ~= "function" then return true end
-	local ok, can = pcall(fn)
-	if not ok then return true end
-	return can and true or false
+	return fn() and true or false
 end
 
 local function Shown(...)
@@ -1556,8 +1551,8 @@ TB.MICRO = {
 			  if HideUIPanel then HideUIPanel(GameMenuFrame) end
 			  return
 		  end
-		  if CloseMenus then pcall(CloseMenus) end
-		  if CloseAllWindows then pcall(CloseAllWindows) end
+		  if CloseMenus then CloseMenus() end
+		  if CloseAllWindows then CloseAllWindows() end
 		  if GameMenuFrame and ShowUIPanel then ShowUIPanel(GameMenuFrame) end
 	  end,
 	  probe = function() return GameMenuFrame ~= nil and ShowUIPanel ~= nil end,
@@ -1630,23 +1625,21 @@ end
 local function BlizzardMicro()
 	local menu = _G.MicroMenu
 	if A.flavour ~= "camelot" or not (menu and menu.GenerateButtonInfos) then return nil end
-	local ok, infos = pcall(menu.GenerateButtonInfos, menu)
-	if not ok or type(infos) ~= "table" then return nil end
+	local infos = menu:GenerateButtonInfos()
+	if type(infos) ~= "table" then return nil end
 	local rules = _G.C_GameRules
 	local out = {}
 	for _, info in ipairs(infos) do
 		local b = info.button
 		local skip = false
 		if info.gameRule and rules and rules.IsGameRuleActive then
-			local okR, on = pcall(rules.IsGameRuleActive, info.gameRule)
-			skip = okR and on
+			skip = rules.IsGameRuleActive(info.gameRule) and true or false
 		end
 		if not skip and info.callback then
-			local okC, off = pcall(info.callback)
-			skip = okC and off
+			skip = info.callback() and true or false
 		end
-		local okN, name = pcall(function() return b and b:GetName() end)
-		local spec = okN and name and TB.FOREVER_MICRO[name]
+		local name = b and b.GetName and b:GetName()
+		local spec = name and TB.FOREVER_MICRO[name]
 		if not skip and spec then out[#out + 1] = { button = b, spec = spec } end
 	end
 	return out
@@ -1661,7 +1654,7 @@ local function BlizzardDoor(b, spec)
 		-- Blizzard's own logic decides, recomputed now: Lattice silences the
 		-- micro buttons' events (ActionBars' Banish), so their last state can
 		-- be stale. UpdateMicroButton is how Blizzard refreshes one itself.
-		refresh = function() if b.UpdateMicroButton then pcall(b.UpdateMicroButton, b) end end,
+		refresh = function() if b.UpdateMicroButton then b:UpdateMicroButton() end end,
 		enabled = function() return not b.IsEnabled or b:IsEnabled() end,
 		open = function() return b.GetButtonState and b:GetButtonState() == "PUSHED" end,
 		tip = function() return b.disabledTooltip or b.tooltipText end,
@@ -1711,7 +1704,7 @@ local function Lend(cell, b)
 		r = { points = {} }
 		lent[b] = r
 		for _, s in ipairs({ "OnEnter", "OnLeave" }) do
-			if b.HasScript and b:HasScript(s) then pcall(b.HookScript, b, s, Forward(s)) end
+			if b.HasScript and b:HasScript(s) then b:HookScript(s, Forward(s)) end
 		end
 		-- What a press did, for /lattice toolbox: whether the mouse reached
 		-- Blizzard's button at all, whether its click ran, and whether the
@@ -1729,7 +1722,8 @@ local function Lend(cell, b)
 		-- press holds every refresh (TB._held) until the button is up.
 		r.hooked = {}
 		if b.HasScript and b:HasScript("OnMouseDown") then
-			r.hooked.down = pcall(b.HookScript, b, "OnMouseDown", function(self)
+			r.hooked.down = true
+			b:HookScript("OnMouseDown", function(self)
 				if lent[self] then lent[self].pressed = true end
 				TB._held = self
 				TB._doorLog = { name = self:GetName(), down = GetTime(),
@@ -1737,7 +1731,8 @@ local function Lend(cell, b)
 			end)
 		end
 		if b.HasScript and b:HasScript("OnMouseUp") then
-			r.hooked.up = pcall(b.HookScript, b, "OnMouseUp", function(self)
+			r.hooked.up = true
+			b:HookScript("OnMouseUp", function(self)
 				if lent[self] then lent[self].pressed = nil end
 				if TB._held == self then TB._held = nil end
 				-- What the press came to, read from the up rather than from a
@@ -1747,8 +1742,7 @@ local function Lend(cell, b)
 					log.up, log.over, log.state = true, self:IsMouseOver(), self:GetButtonState()
 					local m = lent[self] and lent[self].cell and lent[self].cell.__micro
 					C_Timer.After(0.3, function()
-						local ok, open = pcall(m and m.open or function() return nil end)
-						log.openAfter = ok and open
+						log.openAfter = m and m.open and m.open() or nil
 						local p = TB.panels and TB.panels.menu
 						log.branch = p and p:IsShown() or false
 						log.stillLent = A.lent[self] and true or false
@@ -1757,7 +1751,8 @@ local function Lend(cell, b)
 			end)
 		end
 		if b.HasScript and b:HasScript("OnClick") then
-			r.hooked.click = pcall(b.HookScript, b, "OnClick", function(self)
+			r.hooked.click = true
+			b:HookScript("OnClick", function(self)
 				local log = TB._doorLog
 				if not (log and log.name == self:GetName()) then
 					log = { name = self:GetName() }
@@ -1827,8 +1822,7 @@ function TB:MicroList()
 		return out
 	end
 	for _, m in ipairs(self.MICRO) do
-		local ok, present = pcall(m.probe)
-		if ok and present then out[#out + 1] = m end
+		if m.probe() then out[#out + 1] = m end
 	end
 	return out
 end
@@ -1874,15 +1868,17 @@ FILL.menu = function(self, p)
 				-- A greyed door does nothing, as Blizzard's does not.
 				local m = self2.__micro
 				local ok, err = true, nil
-				if m and not self2.__off then ok, err = pcall(m.fn) end
+				if m and not self2.__off then
+					ok, err = xpcall(m.fn, A.Trace)
+					if not ok then err = A:Caught("toolbox door " .. tostring(m.key), err) end
+				end
 				-- Logged for /lattice toolbox like a lent button's press: a
 				-- press that lands on our tile says so, and what it came to.
 				local log = { name = m and m.key or "?", via = "tile", click = 1,
 					off = self2.__off and true or false, err = (not ok) and tostring(err) or nil }
 				TB._doorLog = log
 				C_Timer.After(0.3, function()
-					local okO, open = pcall(m and m.open or function() return nil end)
-					log.openAfter = okO and open
+					log.openAfter = m and m.open and m.open() or nil
 					local p = TB.panels and TB.panels.menu
 					log.branch = p and p:IsShown() or false
 				end)
@@ -1897,8 +1893,8 @@ FILL.menu = function(self, p)
 					-- Blizzard's own line where there is one: its keybinding,
 					-- or why the door is shut (Legacy before it unlocks).
 					local m = self2.__micro
-					local okT, tip = pcall(m.tip or function() end)
-					if okT and type(tip) == "string" and tip ~= "" and tip ~= m.label then
+					local tip = m.tip and m.tip()
+					if type(tip) == "string" and tip ~= "" and tip ~= m.label then
 						local c = Palette.c.textDim
 						GameTooltip:AddLine(tip, c[1], c[2], c[3], true)
 					end
@@ -1943,7 +1939,7 @@ function TB:PaintMenu()
 	if not TB._held then
 		for _, b in ipairs(p.cells) do
 			local m = b:IsShown() and b.__micro
-			if m and m.refresh then pcall(m.refresh) end
+			if m and m.refresh then m.refresh() end
 		end
 	end
 	for _, b in ipairs(p.cells) do
@@ -1954,13 +1950,11 @@ function TB:PaintMenu()
 			-- Blizzard wrote. Not while the button is held down (see Lend).
 			local r = m.blizzard and lent[m.blizzard]
 			if m.blizzard and p:IsShown() and not (r and r.pressed) then
-				pcall(Lend, b, m.blizzard)
+				Lend(b, m.blizzard)
 			end
-			local okE, on = pcall(m.enabled or function() return true end)
-			local off = okE and on == false
+			local off = m.enabled ~= nil and m.enabled() == false
 			b.__off = off
-			local ok, lit = pcall(m.open or function() return false end)
-			lit = (not off) and ok and lit and true or false
+			local lit = (not off) and m.open and m.open() and true or false
 			b.__lit = lit
 			W.SetButtonState(b, lit, b.__hover and not off)
 			-- GREYED, AS BLIZZARD'S IS: the whole tile quiet, the door still
