@@ -202,18 +202,19 @@ local function ExpandAll()
 	end
 	if #collapsed == 0 then return false end
 
-	-- Restored in a `pcall` epilogue rather than after the loop. A throw inside
-	-- the loop but outside the inner pcall would otherwise wedge the guard on for
-	-- the session, and every later open would silently skip expanding.
+	-- ExpandQuestHeader fires QUEST_LOG_UPDATE inside the call, which is what
+	-- the guard is for. Run through xpcall so a throw is reported and cannot
+	-- leave the guard on for the session.
 	expanding = true
-	pcall(function()
+	local ok, err = xpcall(function()
 		-- Downward: expanding a header renumbers everything below it.
 		for index = entries, 1, -1 do
 			local _, _, _, isHeader, isCollapsed = LogTitle(index)
-			if isHeader and isCollapsed then pcall(ExpandQuestHeader, index) end
+			if isHeader and isCollapsed then ExpandQuestHeader(index) end
 		end
-	end)
+	end, A.Trace)
 	expanding = false
+	if not ok then A:Caught("quest log expand", err) end
 
 	return true
 end
@@ -221,9 +222,8 @@ end
 --- What identifies a quest across a rebuild.
 --
 --  The questID, which on 1.15 is the eighth return of GetQuestLogTitle. The
---  index fallback exists because the module already spends a pcall on
---  GetQuestIDFromLogIndex for clients that answer differently, and a selection
---  model that compares `nil == nil` is worse than useless: EnsureSelection would
+--  index fallback exists because a client may still answer no questID, and a
+--  selection model that compares `nil == nil` is worse than useless: EnsureSelection would
 --  declare the selection valid, RefreshList would light nothing, RefreshDetail
 --  would draw a quest anyway, and every row would become unclickable. One helper
 --  in all six places, so the comparison can never be accidentally nil-on-nil.
@@ -312,8 +312,7 @@ local function DetailText(index, key)
 	-- the old client reads whatever the selection points at, WoW Forever takes
 	-- the index outright (Blizzard's own GameTooltip.lua:713 passes one).
 	-- Selecting is the part worth avoiding where the client lets us.
-	local ok, description, summary = pcall(A.Quest.Text, index)
-	if not ok then return nil, nil end
+	local description, summary = A.Quest.Text(index)
 
 	-- Only a real answer is cached. A successful call can still return nil for
 	-- several seconds after a loading screen, and caching that pins the quest to
@@ -353,8 +352,8 @@ local function IndexForQuest(questID, fallback, title)
 	end
 
 	if questID and GetQuestLogIndexByID then
-		local ok, i = pcall(GetQuestLogIndexByID, questID)
-		if ok and isOurs(i) then return i end
+		local i = GetQuestLogIndexByID(questID)
+		if isOurs(i) then return i end
 	end
 	return isOurs(fallback) and fallback or nil
 end
@@ -404,8 +403,8 @@ local function Rewards(questID)
 		for i = 1, count do
 			-- numItems is pre-seeded to 1 by Blizzard before the call, because the
 			-- client leaves it alone for a single item rather than returning 1.
-			local ok, name, texture, numItems, quality, isUsable = pcall(getter, i, qid)
-			if ok and (name or texture) then
+			local name, texture, numItems, quality, isUsable = getter(i, qid)
+			if name or texture then
 				list[#list + 1] = {
 					index   = i,
 					kind    = kind,          -- "choice" | "reward", the index space
@@ -419,35 +418,30 @@ local function Rewards(questID)
 		end
 	end
 
-	-- pcall on the COUNTS as well, not only on the per-item reads. These are
-	-- the calls that raised the Usage error, and a bare call here takes the
-	-- whole detail pane down with it.
 	if GetNumQuestLogChoices then
-		local ok, n = pcall(GetNumQuestLogChoices, qid)
-		readInto(r.choices, (ok and n) or 0, GetQuestLogChoiceInfo, "choice")
+		readInto(r.choices, GetNumQuestLogChoices(qid) or 0, GetQuestLogChoiceInfo, "choice")
 	end
 	if GetNumQuestLogRewards then
-		local ok, n = pcall(GetNumQuestLogRewards, qid)
-		readInto(r.rewards, (ok and n) or 0, GetQuestLogRewardInfo, "reward")
+		readInto(r.rewards, GetNumQuestLogRewards(qid) or 0, GetQuestLogRewardInfo, "reward")
 	end
 
 	if GetQuestLogRewardMoney then
-		local ok, m = pcall(GetQuestLogRewardMoney, qid)
-		if ok and type(m) == "number" then r.money = m end
+		local m = GetQuestLogRewardMoney(qid)
+		if type(m) == "number" then r.money = m end
 	end
 	if GetQuestLogRequiredMoney then
-		local ok, m = pcall(GetQuestLogRequiredMoney)
-		if ok and type(m) == "number" then r.required = m end
+		local m = GetQuestLogRequiredMoney()
+		if type(m) == "number" then r.required = m end
 	end
 
 	-- Spell rewards moved to C_QuestInfoSystem and take a questID, not an index.
 	-- Classic has at most one per quest, which is Blizzard's own comment.
 	if questID and C_QuestInfoSystem and C_QuestInfoSystem.GetQuestRewardSpells then
-		local ok, spells = pcall(C_QuestInfoSystem.GetQuestRewardSpells, questID)
-		local id = ok and spells and spells[1]
+		local spells = C_QuestInfoSystem.GetQuestRewardSpells(questID)
+		local id = type(spells) == "table" and spells[1]
 		if id and C_QuestInfoSystem.GetQuestRewardSpellInfo then
-			local ok2, info = pcall(C_QuestInfoSystem.GetQuestRewardSpellInfo, questID, id)
-			if ok2 and info then
+			local info = C_QuestInfoSystem.GetQuestRewardSpellInfo(questID, id)
+			if info then
 				r.spell = { spellID = id, name = info.name, texture = info.texture }
 			end
 		end
@@ -461,8 +455,8 @@ end
 local function Money(copper)
 	if not copper or copper <= 0 then return nil end
 	if GetCoinTextureString then
-		local ok, s = pcall(GetCoinTextureString, copper)
-		if ok and s then return s end
+		local s = GetCoinTextureString(copper)
+		if s then return s end
 	end
 	local g, sv, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
 	local out = {}
@@ -514,8 +508,7 @@ function QL:HideBlizzard()
 	if not self._blizzEvents then
 		local saved = {}
 		for _, e in pairs(BLIZZ_QUESTLOG_EVENTS) do
-			local ok, on = pcall(f.IsEventRegistered, f, e)
-			if ok and on then saved[#saved + 1] = e end
+			if f:IsEventRegistered(e) then saved[#saved + 1] = e end
 		end
 		self._blizzEvents = saved
 	end
@@ -526,15 +519,12 @@ function QL:HideBlizzard()
 	-- looks exactly like "the L key stopped working" and survives until /reload.
 	f.__aetherSuppress = true
 
-	-- One pcall per call. Bundling these meant a throw on the first silently
-	-- skipped the rest, and the frame stayed on screen with no error to show for
-	-- it.
-	pcall(f.UnregisterAllEvents, f)
-	pcall(f.Hide, f)
+	f:UnregisterAllEvents()
+	f:Hide()
 
 	if f.HookScript and not f.__aetherQuestLogHooked then
 		f.__aetherQuestLogHooked = true
-		pcall(f.HookScript, f, "OnShow", function(self)
+		f:HookScript("OnShow", function(self)
 			if self.__aetherSuppress then self:Hide() end
 		end)
 	end
@@ -554,7 +544,7 @@ function QL:RestoreBlizzard()
 	if f and not (f.IsForbidden and f:IsForbidden()) then
 		f.__aetherSuppress = nil
 		for _, e in pairs(self._blizzEvents or {}) do
-			pcall(f.RegisterEvent, f, e)
+			f:RegisterEvent(e)
 		end
 		self._blizzEvents = nil
 	end
@@ -594,7 +584,7 @@ local function SetMicroButtonState(shown)
 	local b = _G.QuestLogMicroButton
 	if not b or not b.SetButtonState then return end
 	if b.IsForbidden and b:IsForbidden() then return end
-	pcall(b.SetButtonState, b, shown and "PUSHED" or "NORMAL", shown and 1 or nil)
+	b:SetButtonState(shown and "PUSHED" or "NORMAL", shown and 1 or nil)
 end
 
 --- ...and it has to be reasserted, not just set once on show.
@@ -606,12 +596,11 @@ end
 function QL:HookMicroButtons()
 	if self._microHooked or not hooksecurefunc then return end
 	if not _G.UpdateMicroButtons then return end
-	local ok = pcall(hooksecurefunc, "UpdateMicroButtons", function()
+	hooksecurefunc("UpdateMicroButtons", function()
 		if not QL.enabled then return end
 		SetMicroButtonState(QL.win and QL.win:IsShown())
 	end)
-	-- Flagged only on success, or a failed install is never retried.
-	self._microHooked = ok
+	self._microHooked = true
 end
 
 -- ---------------------------------------------------------------------------
@@ -722,15 +711,15 @@ end
 --- The link for a reward, which is nil more often than you would like: the
 --  client returns nothing for an item it has not cached yet, and ElvUI guards
 --  for exactly this on this client.
+--  Forever takes the questID as well (Mainline/QuestInfo.lua:1290).
 local function RewardLink(card)
 	if card.rewardType == "spell" then
 		if not GetSpellLink or not card.spellID then return nil end
-		local ok, link = pcall(GetSpellLink, card.spellID)
-		return ok and link or nil
+		return GetSpellLink(card.spellID)
 	end
 	if not GetQuestLogItemLink or not card.kind or not card.itemIndex then return nil end
-	local ok, link = pcall(GetQuestLogItemLink, card.kind, card.itemIndex)
-	return ok and link or nil
+	local qid = A.Quest.IsModern() and card.questID or nil
+	return GetQuestLogItemLink(card.kind, card.itemIndex, qid)
 end
 
 local function RewardCardEnter(self)
@@ -744,10 +733,11 @@ local function RewardCardEnter(self)
 	GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 	if self.rewardType == "spell" then
 		if GameTooltip.SetSpellByID and self.spellID then
-			pcall(GameTooltip.SetSpellByID, GameTooltip, self.spellID)
+			GameTooltip:SetSpellByID(self.spellID)
 		end
-	elseif GameTooltip.SetQuestLogItem then
-		pcall(GameTooltip.SetQuestLogItem, GameTooltip, self.kind, self.itemIndex)
+	elseif GameTooltip.SetQuestLogItem and self.kind and self.itemIndex then
+		GameTooltip:SetQuestLogItem(self.kind, self.itemIndex,
+			A.Quest.IsModern() and self.questID or nil)
 	end
 	GameTooltip:Show()
 	self:SetEdgeColor(Palette.c.cardEdgeHi)
@@ -776,7 +766,7 @@ local function RewardCardClick(self)
 	if dressup then
 		if self.rewardType ~= "spell" and DressUpItemLink then
 			local link = RewardLink(self)
-			if link then pcall(DressUpItemLink, link) end
+			if link then DressUpItemLink(link) end
 		end
 		return
 	end
@@ -791,7 +781,7 @@ local function RewardCardClick(self)
 		end
 		local insert = _G.ChatEdit_InsertLink
 			or (_G.ChatFrameUtil and _G.ChatFrameUtil.InsertLink)
-		if insert then pcall(insert, link) end
+		if insert then insert(link) end
 	end
 end
 
@@ -1127,7 +1117,7 @@ function QL:ToggleTracked()
 	if not QT or not QT.SetTracked then return end
 
 	QT.SetTracked(quest.questID, not QT.IsTracked(quest.questID))
-	if QT.enabled and QT.Refresh then pcall(QT.Refresh, QT) end
+	if QT.enabled and QT.Refresh then QT:Refresh() end
 	self:RefreshFooter()
 end
 
@@ -1339,7 +1329,7 @@ function QL:ConfirmAbandon()
 	if not A.Quest.Abandon() then return end
 
 	if PlaySound and _G.SOUNDKIT and _G.SOUNDKIT.IG_QUEST_LOG_ABANDON_QUEST then
-		pcall(PlaySound, _G.SOUNDKIT.IG_QUEST_LOG_ABANDON_QUEST)
+		PlaySound(_G.SOUNDKIT.IG_QUEST_LOG_ABANDON_QUEST)
 	end
 
 	DropTextCache()
