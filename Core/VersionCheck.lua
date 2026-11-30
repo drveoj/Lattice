@@ -25,8 +25,9 @@ end
 
 local function Send(channel, target)
 	if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
-	-- Refused in some instances on Forever; nothing to do about it.
-	pcall(C_ChatInfo.SendAddonMessage, VC.PREFIX, "V1:" .. tostring(A.version), channel, target)
+	-- Refused in some instances on Forever, which it answers as a result
+	-- code rather than an error; nothing to do about it.
+	C_ChatInfo.SendAddonMessage(VC.PREFIX, "V1:" .. tostring(A.version), channel, target)
 end
 
 function VC:Broadcast()

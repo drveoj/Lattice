@@ -1007,8 +1007,8 @@ function Palette:DifficultyBand(level)
 
 	local green = 5
 	if GetQuestGreenRange then
-		local ok, g = pcall(GetQuestGreenRange)
-		if ok and type(g) == "number" then green = g end
+		local g = GetQuestGreenRange()
+		if type(g) == "number" then green = g end
 	end
 	if -diff <= green then return "standard" end
 	return "trivial"

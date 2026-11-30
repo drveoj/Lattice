@@ -344,10 +344,8 @@ function Layout:Pack(text)
 		return text
 	end
 	local method = Enum and Enum.CompressionMethod and Enum.CompressionMethod.Deflate or 0
-	local ok, packed = pcall(function()
-		return E.EncodeBase64(E.CompressString(text, method))
-	end)
-	if not ok or type(packed) ~= "string" or packed == "" then return text end
+	local packed = E.EncodeBase64(E.CompressString(text, method))
+	if type(packed) ~= "string" or packed == "" then return text end
 	return "!" .. Layout.VERSION .. "!" .. packed
 end
 
@@ -365,6 +363,7 @@ function Layout:Unpack(text)
 		return nil, L.layout.err.packed
 	end
 	local method = Enum and Enum.CompressionMethod and Enum.CompressionMethod.Deflate or 0
+	-- A pasted string is outside input: one that will not decode is refused.
 	local ok, plain = pcall(function()
 		local raw = E.DecodeBase64(body)
 		return raw and E.DecompressString(raw, method)

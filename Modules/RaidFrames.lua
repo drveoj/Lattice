@@ -201,7 +201,7 @@ local function InitIcon(button)
 	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	button:SetIcon(icon)
 	-- A click on an icon should reach the cell under it, which targets.
-	pcall(button.SetMouseClickEnabled, button, false)
+	button:SetMouseClickEnabled(false)
 end
 
 local function BuildIcons(cell)
@@ -535,8 +535,8 @@ UpdateCell = function(cell)
 	cell.unit = unit
 	if not unit then return end
 	if cell.auras then
-		pcall(cell.auras.SetUnit, cell.auras, unit)
-		pcall(cell.auras.UpdateAllAuras, cell.auras)
+		cell.auras:SetUnit(unit)
+		cell.auras:UpdateAllAuras()
 	end
 	UpdateName(cell)
 	UpdateHealth(cell)

@@ -132,8 +132,8 @@ local function OtherAddons()
 		if name and name ~= ADDON and (not loaded or loaded(i)) then
 			local version
 			if meta then
-				local ok, v = pcall(meta, name, "Version")
-				if ok and v and v ~= "" then version = v end
+				local v = meta(name, "Version")
+				if v and v ~= "" then version = v end
 			end
 			out[#out + 1] = version and (name .. " " .. version) or name
 		end
@@ -189,12 +189,12 @@ function Errors:Capture(fn)
 		chat.AddMessage = function(_, msg, ...) out[#out + 1] = tostring(msg or "") end
 	end
 
-	local ok, err = pcall(fn)
+	local ok, err = xpcall(fn, A.Trace)
 
 	A.Print = realPrint
 	if chat then chat.AddMessage = realAdd end
 
-	if not ok then out[#out + 1] = "capture failed: " .. tostring(err) end
+	if not ok then out[#out + 1] = "capture failed: " .. A:Caught("errors capture", err) end
 
 	-- Colour codes are for a chat frame, not for a paste into a bug report.
 	local text = table.concat(out, "\n")

@@ -52,15 +52,15 @@ local function Trunk() return A.Trunk:Get("world") end
 --  here repaints.
 function Mail:ReadInbox()
 	local c = Char()
-	local okN, n
-	if c and GetInboxNumItems and GetInboxHeaderInfo then okN, n = pcall(GetInboxNumItems) end
-	if okN and n then
+	local n
+	if c and GetInboxNumItems and GetInboxHeaderInfo then n = GetInboxNumItems() end
+	if n then
 		local seen, senders, unread = {}, {}, 0
 		for i = 1, n do
 			-- wasRead is nine returns deep: an inbox is a list of mail, not of
 			-- unread mail.
-			local ok, _, _, sender, _, _, _, _, _, wasRead = pcall(GetInboxHeaderInfo, i)
-			if ok and not wasRead then
+			local _, _, sender, _, _, _, _, _, wasRead = GetInboxHeaderInfo(i)
+			if not wasRead then
 				unread = unread + 1
 				local who = (type(sender) == "string" and sender ~= "") and sender
 					or (_G.UNKNOWN or "Unknown")
@@ -95,12 +95,9 @@ function Mail:State()
 
 	local senders = {}
 	if GetLatestThreeSenders then
-		-- pcall: it can be asked before the client has finished logging in.
-		local ok, a, b, c = pcall(GetLatestThreeSenders)
-		if ok then
-			for _, s in ipairs({ a, b, c }) do
-				if type(s) == "string" and s ~= "" then senders[#senders + 1] = s end
-			end
+		local a, b, c = GetLatestThreeSenders()
+		for _, s in ipairs({ a, b, c }) do
+			if type(s) == "string" and s ~= "" then senders[#senders + 1] = s end
 		end
 	end
 	-- The client's answer wins: it is about now, the record about last time.

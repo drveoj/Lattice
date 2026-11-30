@@ -552,7 +552,10 @@ function Trunk:SetFlying(on)
 	if on == Trunk.flying then return false end
 	Trunk.flying = on
 	for _, t in pairs(Trunk.list) do t:SetRetracted(t.asked or false) end
-	for _, fn in pairs(Trunk.flightListeners) do pcall(fn, on) end
+	for _, fn in pairs(Trunk.flightListeners) do
+		local ok, err = xpcall(fn, A.Trace, on)
+		if not ok then A:Caught("trunk flight listener", err) end
+	end
 	return true
 end
 
@@ -601,13 +604,11 @@ end
 --  single answer where only that exists.
 local function UnderMouse()
 	if _G.GetMouseFoci then
-		local ok, foci = pcall(_G.GetMouseFoci)
-		if ok and type(foci) == "table" then return foci end
-		return {}
+		local foci = _G.GetMouseFoci()
+		return type(foci) == "table" and foci or {}
 	end
 	if _G.GetMouseFocus then
-		local ok, f = pcall(_G.GetMouseFocus)
-		return { ok and f or nil }
+		return { _G.GetMouseFocus() }
 	end
 	return {}
 end
@@ -618,8 +619,8 @@ function Trunk:ClickedAt(button)
 	-- click: it closes itself on one outside it, and ours goes on the next.
 	local M = _G.Menu
 	if M and M.GetManager then
-		local ok, open = pcall(function() return M.GetManager():IsAnyMenuOpen() end)
-		if ok and open then return end
+		local mgr = M.GetManager()
+		if mgr and mgr.IsAnyMenuOpen and mgr:IsAnyMenuOpen() then return end
 	end
 	-- AND OUR OWN MENU, the same way. W.Menu floats over UIParent, not over the
 	-- branch, so a click on one of its items read as a click away: the party

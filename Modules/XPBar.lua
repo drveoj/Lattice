@@ -24,8 +24,8 @@ local function MaxLevel()
 	-- MAX_PLAYER_LEVEL. Fall back to 60 rather than guessing wrong and hiding
 	-- the bar for everyone.
 	if GetMaxPlayerLevel then
-		local ok, v = pcall(GetMaxPlayerLevel)
-		if ok and v then return v end
+		local v = GetMaxPlayerLevel()
+		if v then return v end
 	end
 	return _G.MAX_PLAYER_LEVEL or 60
 end

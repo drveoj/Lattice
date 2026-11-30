@@ -55,12 +55,12 @@ function CV:ApplyQuestText()
 			SetQuestTextWas(GetCVar("instantQuestText") or "0")
 		end
 		if GetCVar("instantQuestText") ~= "1" then
-			pcall(SetCVar, "instantQuestText", "1")
+			SetCVar("instantQuestText", "1")
 		end
 	elseif QuestTextWas() ~= nil then
 		-- Back to what it was, once. A restore that runs twice would record our
 		-- own value the second time and have nothing to put back.
-		pcall(SetCVar, "instantQuestText", QuestTextWas())
+		SetCVar("instantQuestText", QuestTextWas())
 		SetQuestTextWas(nil)
 	end
 end
@@ -72,8 +72,8 @@ end
 --- Money as the client writes it, with a plain fallback.
 local function Coins(amount)
 	if GetCoinTextureString then
-		local ok, text = pcall(GetCoinTextureString, amount)
-		if ok and text then return text end
+		local text = GetCoinTextureString(amount)
+		if text then return text end
 	end
 	local g = math.floor(amount / 10000)
 	local s = math.floor((amount % 10000) / 100)
@@ -142,9 +142,8 @@ end
 
 local function QuestTitle(questID)
 	local fn = _G.C_QuestLog and _G.C_QuestLog.GetTitleForQuestID
-	local ok, t = false, nil
-	if fn then ok, t = pcall(fn, questID) end
-	return (ok and t) or A.F(L.conveniences.make_room.quest_n, questID)
+	local t = fn and fn(questID)
+	return t or A.F(L.conveniences.make_room.quest_n, questID)
 end
 
 --- Why this one, in a few words.

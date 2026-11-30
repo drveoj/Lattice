@@ -287,7 +287,7 @@ function Loot:SilenceBlizzard(on)
 		local ml = _G.MasterLooterFrame
 		if ml and ml:GetParent() == lf then ml:SetParent(UIParent) end
 	else
-		for _, e in ipairs(BLIZZ_EVENTS) do pcall(lf.RegisterEvent, lf, e) end
+		for _, e in ipairs(BLIZZ_EVENTS) do lf:RegisterEvent(e) end
 	end
 end
 

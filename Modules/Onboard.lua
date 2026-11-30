@@ -821,7 +821,10 @@ end
 function OB:Undo()
 	local list = self.__undo
 	self.__undo = nil
-	for i = #(list or {}), 1, -1 do pcall(list[i]) end
+	for i = #(list or {}), 1, -1 do
+		local ok, err = xpcall(list[i], A.Trace)
+		if not ok then A:Caught("tour undo", err) end
+	end
 end
 
 --- Do this when the stop is left, whatever leaves it.
@@ -1755,8 +1758,7 @@ local function NotNow()
 		return true
 	end
 	if _G.InCinematic then
-		local ok, yes = pcall(_G.InCinematic)
-		if ok and yes then return true end
+		if _G.InCinematic() then return true end
 	end
 	return false
 end

@@ -1564,7 +1564,7 @@ end
 --  first time it opens.
 function Options:Register()
 	if self.registered then return true end
-	pcall(self.RegisterStub, self)
+	self:RegisterStub()
 	self.registered = true
 	return true
 end

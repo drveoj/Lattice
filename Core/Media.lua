@@ -707,10 +707,9 @@ function Media:SetFont(fontString, styleName, sizeOverride)
 
 	fontString:SetFont(path, size, flags)
 
-	-- Read back. No return value is consulted, so it cannot matter whether this
-	-- particular widget type answers one.
-	local ok, got = pcall(fontString.GetFont, fontString)
-	if not ok or got == nil or got == "" then
+	-- Read back: a file the client could not load leaves no font.
+	local got = fontString.GetFont and fontString:GetFont()
+	if got == nil or got == "" then
 		fontString:SetFont(STANDARD_TEXT_FONT or FALLBACK, size, flags)
 	end
 	return fontString
