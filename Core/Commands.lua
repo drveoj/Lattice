@@ -124,12 +124,10 @@ local DUMP_DEPTH = 2
 --  field on the parent, so the field is what has to be reported.
 local function KeyOf(parent, part)
 	if type(parent) ~= "table" then return nil end
-	local ok, key = pcall(function()
-		for k, v in pairs(parent) do
-			if v == part and type(k) == "string" then return k end
-		end
-	end)
-	return ok and key or nil
+	for k, v in pairs(parent) do
+		if type(k) == "string" and not A.IsSecret(v) and v == part then return k end
+	end
+	return nil
 end
 
 --- How to refer to something: its global name, or its parentKey, or neither.
@@ -150,11 +148,11 @@ local function DumpRegions(frame, pad)
 			-- The ATLAS as well as the file. Modern art is nearly all atlases,
 			-- and an atlas has a name a person can read where a file is a
 			-- numeric id that tells you nothing at all.
-			local okA, atlas = pcall(function() return r.GetAtlas and r:GetAtlas() end)
+			local atlas = r.GetAtlas and r:GetAtlas()
 			local tex = r.GetTexture and r:GetTexture()
 			say("%s. %s %s %s  %s%s", pad, kind,
 				tostring((r.GetDrawLayer and r:GetDrawLayer()) or "?"), who,
-				tostring((okA and atlas) or tex or "-"),
+				tostring(atlas or tex or "-"),
 				(r.IsShown and not r:IsShown()) and "  (hidden)" or "")
 		else
 			say("%s. %s %s  %q", pad, kind, who,
@@ -183,15 +181,15 @@ end
 
 --- Is this global a frame we can safely ask about?
 --
---  pcall throughout: a forbidden frame errors on being asked anything at all,
---  and a sweep of _G meets several.
+--  A sweep of _G meets every addon's tables, and indexing one can run that
+--  addon's __index, which may throw. Other addons' code, so pcall.
 local function AsFrame(v)
 	if type(v) ~= "table" then return nil end
-	local ok, kind = pcall(function() return v.GetObjectType and v:GetObjectType() end)
-	if not ok or not kind then return nil end
-	local okf, forbidden = pcall(function() return v.IsForbidden and v:IsForbidden() end)
-	if not okf or forbidden then return nil end
-	return v
+	local ok, frame = pcall(function()
+		if not (v.GetObjectType and v.IsForbidden) or v:IsForbidden() then return nil end
+		return v:GetObjectType() and v or nil
+	end)
+	return ok and frame or nil
 end
 
 --- Find a frame by name, WITHOUT CARING ABOUT CASE, and offer near misses.
@@ -1627,6 +1625,12 @@ local function ThreatRole(say)
 	say("  buffs: " .. (#tanking > 0 and table.concat(tanking, ", ") or "none"))
 end
 
+--- How many values came back, then the first five.
+local function Counted(...)
+	local a, b, c, d, e = ...
+	return select("#", ...), a, b, c, d, e
+end
+
 local function ThreatProbe()
 	local out = {}
 	local function say(line) out[#out + 1] = tostring(line) end
@@ -1645,12 +1649,10 @@ local function ThreatProbe()
 	-- THE CLIENT'S OWN GATE ON ITS OWN THREAT DISPLAY. Blizzard's Classic unit
 	-- frame checks this before it draws anything, so a client with threat data
 	-- and this switched off looks exactly like a client with no threat data.
-	local okw, warn = pcall(function()
-		return IsThreatWarningEnabled and IsThreatWarningEnabled()
-	end)
-	local okc, cvar = pcall(GetCVar, "threatWarning")
-	say("IsThreatWarningEnabled=" .. tostring(okw and warn) ..
-		"  cvar threatWarning=" .. tostring(okc and cvar))
+	local warn = IsThreatWarningEnabled and IsThreatWarningEnabled()
+	local cvar = GetCVar and GetCVar("threatWarning")
+	say("IsThreatWarningEnabled=" .. tostring(warn) ..
+		"  cvar threatWarning=" .. tostring(cvar))
 	say("")
 	say("role, every route the plan considers:")
 	ThreatRole(say)
@@ -1681,6 +1683,7 @@ local function ThreatProbe()
 		say("simply were not on that particular table.")
 	end
 
+	if type(UnitDetailedThreatSituation) ~= "function" then mobs = {} end
 	for _, mob in ipairs(mobs) do
 		say("")
 		say(mob.name .. "  [" .. mob.token .. ", " .. mob.why .. "]")
@@ -1693,29 +1696,18 @@ local function ThreatProbe()
 			-- first is a unit that is not on this mob's table, which is normal;
 			-- the second is a function present and not wired, which is the whole
 			-- feature.
-			--
-			-- pcall, because an API that is declared and not wired can also
-			-- answer by throwing, and one probe throwing is not a reason to lose
-			-- the rest of the readout.
-			local packed = { pcall(UnitDetailedThreatSituation, u.token, mob.token) }
-			local rets = #packed - 1
-			local ok = packed[1]
-			local tanking, status, scaled, raw, value =
-				packed[2], packed[3], packed[4], packed[5], packed[6]
+			local rets, tanking, status, scaled, raw, value =
+				Counted(UnitDetailedThreatSituation(u.token, mob.token))
 
 			-- AND THE SIMPLE CALL BESIDE THE DETAILED ONE. They are separate
 			-- entry points onto the same data; one answering while the other
 			-- does not would say precisely where the wiring stops.
-			local oks, simple = pcall(UnitThreatSituation, u.token, mob.token)
-			local plain = "  simple=" .. ((oks and A.IsSecret(simple)) and "SECRET"
-				or tostring(oks and simple))
+			local simple = UnitThreatSituation and UnitThreatSituation(u.token, mob.token)
+			local plain = "  simple=" .. (A.IsSecret(simple) and "SECRET" or tostring(simple))
 
-			if not ok then
-				say("  " .. u.why .. " (" .. u.token .. "): THREW " ..
-					tostring(tanking))
 			-- Before any comparison: a secret cannot be compared, formatted or
 			-- even tested for truth, and the client hides all five together.
-			elseif A.IsSecret(tanking, status, scaled, raw, value) then
+			if A.IsSecret(tanking, status, scaled, raw, value) then
 				say("  " .. u.why .. " (" .. u.token .. "): SECRET - the client is"
 					.. " hiding threat here" .. plain)
 			elseif scaled == nil and status == nil then
@@ -1726,9 +1718,8 @@ local function ThreatProbe()
 			else
 				local lead = ""
 				if tanking and UnitThreatPercentageOfLead then
-					local okl, pct = pcall(UnitThreatPercentageOfLead, u.token,
-						mob.token)
-					if okl and pct then
+					local pct = UnitThreatPercentageOfLead(u.token, mob.token)
+					if type(pct) == "number" and not A.IsSecret(pct) then
 						lead = "  lead=" .. string.format("%.1f", pct) .. "%"
 					end
 				end
