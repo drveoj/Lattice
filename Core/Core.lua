@@ -214,20 +214,19 @@ function A.Quest.Title(index)
 		-- the failure state.
 		local complete
 		if info.questID and not info.isHeader then
-			if C_QuestLog.IsFailed then
-				local ok, failed = pcall(C_QuestLog.IsFailed, info.questID)
-				if ok and failed then complete = -1 end
+			if C_QuestLog.IsFailed and C_QuestLog.IsFailed(info.questID) then
+				complete = -1
 			end
-			if complete == nil and C_QuestLog.IsComplete then
-				local ok, done = pcall(C_QuestLog.IsComplete, info.questID)
-				if ok and done then complete = 1 end
+			if complete == nil and C_QuestLog.IsComplete
+				and C_QuestLog.IsComplete(info.questID) then
+				complete = 1
 			end
 		end
 
 		local tag
 		if info.questID and C_QuestLog.GetQuestTagInfo then
-			local ok, t = pcall(C_QuestLog.GetQuestTagInfo, info.questID)
-			if ok and t then tag = t.tagName end
+			local t = C_QuestLog.GetQuestTagInfo(info.questID)
+			if type(t) == "table" then tag = t.tagName end
 		end
 
 		return info.title, info.level, tag, info.isHeader, info.isCollapsed,
@@ -239,8 +238,7 @@ function A.Quest.Title(index)
 		GetQuestLogTitle(index)
 	if not title then return nil end
 	if not questID and _G.GetQuestIDFromLogIndex then
-		local ok, id = pcall(GetQuestIDFromLogIndex, index)
-		if ok then questID = id end
+		questID = GetQuestIDFromLogIndex(index)
 	end
 	return title, level, questTag, isHeader, isCollapsed, isComplete, questID
 end
@@ -303,8 +301,8 @@ function A.Quest.LinkToChat(questID, title)
 
 	local link
 	if questID and _G.GetQuestLink then
-		local ok, l = pcall(_G.GetQuestLink, questID)
-		if ok and type(l) == "string" and l ~= "" then link = l end
+		local l = _G.GetQuestLink(questID)
+		if type(l) == "string" and l ~= "" then link = l end
 	end
 	link = link or title
 	local insert = (U and U.InsertLink) or _G.ChatEdit_InsertLink
@@ -326,11 +324,13 @@ function A.Quest.Select(index)
 		if not C_QuestLog.SetSelectedQuest then return false end
 		local info = C_QuestLog.GetInfo(index)
 		if not info or not info.questID then return false end
-		return (pcall(C_QuestLog.SetSelectedQuest, info.questID))
+		C_QuestLog.SetSelectedQuest(info.questID)
+		return true
 	end
 
 	if not _G.SelectQuestLogEntry then return false end
-	return (pcall(SelectQuestLogEntry, index))
+	SelectQuestLogEntry(index)
+	return true
 end
 
 --- description, objectives text for one quest.
@@ -345,7 +345,7 @@ function A.Quest.Text(index)
 	if ModernQuests() then
 		return GetQuestLogQuestText(index)
 	end
-	if _G.SelectQuestLogEntry then pcall(SelectQuestLogEntry, index) end
+	if _G.SelectQuestLogEntry then SelectQuestLogEntry(index) end
 	return GetQuestLogQuestText()
 end
 
@@ -374,27 +374,29 @@ end
 function A.Quest.SetAbandon(index)
 	if C_QuestLog and C_QuestLog.SetAbandonQuest then
 		if not A.Quest.Select(index) then return false end
-		return (pcall(C_QuestLog.SetAbandonQuest))
+		C_QuestLog.SetAbandonQuest()
+		return true
 	end
 	if not _G.SetAbandonQuest then return false end
 	if not A.Quest.Select(index) then return false end
-	return (pcall(SetAbandonQuest))
+	SetAbandonQuest()
+	return true
 end
 
 --- The latched quest's name, as the client has it.
 function A.Quest.AbandonName()
 	if C_QuestLog and C_QuestLog.GetAbandonQuest then
-		local ok, questID = pcall(C_QuestLog.GetAbandonQuest)
-		if not ok or not questID or questID == 0 then return nil end
+		local questID = C_QuestLog.GetAbandonQuest()
+		if not questID or questID == 0 then return nil end
 		if C_QuestLog.GetTitleForQuestID then
-			local okT, title = pcall(C_QuestLog.GetTitleForQuestID, questID)
-			if okT and title and title ~= "" then return title end
+			local title = C_QuestLog.GetTitleForQuestID(questID)
+			if title and title ~= "" then return title end
 		end
 		return nil
 	end
 	if not _G.GetAbandonQuestName then return nil end
-	local ok, name = pcall(GetAbandonQuestName)
-	return (ok and name ~= "") and name or nil
+	local name = GetAbandonQuestName()
+	return (name and name ~= "") and name or nil
 end
 
 --- What abandoning the latched quest takes away, as display text, or nil.
@@ -405,19 +407,20 @@ end
 --  as a number.
 function A.Quest.AbandonItems()
 	if C_QuestLog and C_QuestLog.GetAbandonQuestItems then
-		local ok, ids = pcall(C_QuestLog.GetAbandonQuestItems)
-		if not ok or type(ids) ~= "table" or #ids == 0 then return nil end
+		local ids = C_QuestLog.GetAbandonQuestItems()
+		if type(ids) ~= "table" or #ids == 0 then return nil end
 		local nameOf = C_Item and C_Item.GetItemNameByID
+		if not nameOf then return nil end
 		local names = {}
 		for _, id in ipairs(ids) do
-			local okN, name = pcall(nameOf or function() end, id)
-			if okN and name and name ~= "" then names[#names + 1] = name end
+			local name = nameOf(id)
+			if name and name ~= "" then names[#names + 1] = name end
 		end
 		return #names > 0 and table.concat(names, ", ") or nil
 	end
 	if not _G.GetAbandonQuestItems then return nil end
-	local ok, items = pcall(GetAbandonQuestItems)
-	return (ok and items ~= "") and items or nil
+	local items = GetAbandonQuestItems()
+	return (items and items ~= "") and items or nil
 end
 
 --- Abandon whatever is latched. Only ever called straight after a fresh
@@ -425,7 +428,8 @@ end
 function A.Quest.Abandon()
 	local fn = (C_QuestLog and C_QuestLog.AbandonQuest) or _G.AbandonQuest
 	if not fn then return false end
-	return (pcall(fn))
+	fn()
+	return true
 end
 
 --- Can this quest be shared at all? (Being in a group is the caller's half.)
@@ -436,12 +440,10 @@ function A.Quest.IsPushable(index)
 	if C_QuestLog and C_QuestLog.IsPushableQuest then
 		local questID = QuestIDAt(index)
 		if not questID then return false end
-		local ok, v = pcall(C_QuestLog.IsPushableQuest, questID)
-		return (ok and v) and true or false
+		return C_QuestLog.IsPushableQuest(questID) and true or false
 	end
 	if not _G.GetQuestLogPushable or not A.Quest.Select(index) then return false end
-	local ok, v = pcall(GetQuestLogPushable)
-	return (ok and v) and true or false
+	return GetQuestLogPushable() and true or false
 end
 
 --- Share a quest with the party. Forever's QuestLogPushQuest takes the log
@@ -449,10 +451,12 @@ end
 function A.Quest.Push(index)
 	if not _G.QuestLogPushQuest or not index then return false end
 	if C_QuestLog and C_QuestLog.IsPushableQuest then
-		return (pcall(QuestLogPushQuest, index))
+		QuestLogPushQuest(index)
+		return true
 	end
 	if not A.Quest.Select(index) then return false end
-	return (pcall(QuestLogPushQuest))
+	QuestLogPushQuest()
+	return true
 end
 
 -- ---------------------------------------------------------------------------
@@ -475,15 +479,16 @@ end
 --- The focused quest's ID, or nil. The client answers 0 for none.
 function A.Quest.FocusedID()
 	if not A.Quest.CanFocus() then return nil end
-	local ok, id = pcall(C_SuperTrack.GetSuperTrackedQuestID)
-	if ok and type(id) == "number" and id ~= 0 then return id end
+	local id = C_SuperTrack.GetSuperTrackedQuestID()
+	if type(id) == "number" and id ~= 0 then return id end
 	return nil
 end
 
 --- Focus a quest by ID; nil or 0 stops focusing. True if the client took it.
 function A.Quest.Focus(questID)
 	if not A.Quest.CanFocus() then return false end
-	return (pcall(C_SuperTrack.SetSuperTrackedQuestID, questID or 0))
+	C_SuperTrack.SetSuperTrackedQuestID(questID or 0)
+	return true
 end
 
 -- ---------------------------------------------------------------------------
@@ -618,18 +623,17 @@ function A:Banish(frame, park)
 	if not frame then return false end
 	if InCombatLockdown and InCombatLockdown() then return false end
 	if not hider then hider = A:ParkingFrame(ADDON .. "Hider") end
+	if frame.IsForbidden and frame:IsForbidden() then return false end
 	A.banished[frame] = true
-	local ok = pcall(function()
-		if park then
-			local home = frame:GetParent()
-			if home ~= hider then A.homes[frame] = home end
-		else
-			frame:UnregisterAllEvents()
-			frame:Hide()
-		end
-		frame:SetParent(hider)
-	end)
-	return ok
+	if park then
+		local home = frame:GetParent()
+		if home ~= hider then A.homes[frame] = home end
+	else
+		frame:UnregisterAllEvents()
+		frame:Hide()
+	end
+	frame:SetParent(hider)
+	return true
 end
 
 A.homes = A.homes or setmetatable({}, { __mode = "k" })
@@ -641,12 +645,10 @@ function A:Unbanish(frame)
 	local home = frame and A.homes[frame]
 	if not home then return false end
 	if InCombatLockdown and InCombatLockdown() then return false end
-	local ok = pcall(frame.SetParent, frame, home)
-	if ok then
-		A.banished[frame] = nil
-		A.homes[frame] = nil
-	end
-	return ok
+	frame:SetParent(home)
+	A.banished[frame] = nil
+	A.homes[frame] = nil
+	return true
 end
 
 -- ---------------------------------------------------------------------------
@@ -676,10 +678,10 @@ local quieted = setmetatable({}, { __mode = "k" })
 
 local function KeptDown(f)
 	if A.banished[f] then return true end
-	local ok, p = pcall(f.GetParent, f)
-	while ok and p do
+	local p = f.GetParent and f:GetParent()
+	while p do
 		if A.parking[p] then return true end
-		ok, p = pcall(p.GetParent, p)
+		p = p.GetParent and p:GetParent()
 	end
 	return false
 end
@@ -696,14 +698,14 @@ function A:QuietEditModeOutlines()
 				if not quieted[sel] then
 					quieted[sel] = { alpha = sel:GetAlpha(), mouse = sel:IsMouseEnabled() }
 				end
-				pcall(sel.SetAlpha, sel, 0)
-				pcall(sel.EnableMouse, sel, false)
+				sel:SetAlpha(0)
+				sel:EnableMouse(false)
 				n = n + 1
 			elseif quieted[sel] then
 				local was = quieted[sel]
 				quieted[sel] = nil
-				pcall(sel.SetAlpha, sel, was.alpha or 1)
-				pcall(sel.EnableMouse, sel, was.mouse ~= false)
+				sel:SetAlpha(was.alpha or 1)
+				sel:EnableMouse(was.mouse ~= false)
 			end
 		end
 	end
@@ -889,8 +891,8 @@ local listeners = {}   -- event -> { [module or table] = handlerName or function
 local lastStack
 
 function A.Trace(e)
-	local ok, s = pcall(debugstack, 2)
-	lastStack = (ok and type(s) == "string" and not A.IsSecret(s)) and s or nil
+	local s = debugstack and debugstack(2)
+	lastStack = (type(s) == "string" and not A.IsSecret(s)) and s or nil
 	return e
 end
 
@@ -924,14 +926,15 @@ end)
 function A:RegisterEvent(owner, event, handler)
 	local bucket = listeners[event]
 	if not bucket then
-		-- Registering an event the client does not know about throws. Classic Era
-		-- and Retail disagree about a handful of unit events, and the set moves
-		-- between patches, so probe rather than maintain a version table.
-		local ok = pcall(pump.RegisterEvent, pump, event)
-		if not ok then
+		-- Registering an event the client does not know about throws. The two
+		-- clients disagree about a handful, so ask the client rather than keep a
+		-- version table.
+		local EU = _G.C_EventUtils
+		if EU and EU.IsEventValid and not EU.IsEventValid(event) then
 			A:Debug("event not available on this client:", event)
 			return false
 		end
+		pump:RegisterEvent(event)
 		bucket = {}
 		listeners[event] = bucket
 	end
@@ -1044,12 +1047,13 @@ local function EnableModule(name, module)
 	module.enabled = true
 	module.lastError = nil
 	if module.OnEnable then
-		local ok, err = pcall(module.OnEnable, module)
+		local ok, err = xpcall(module.OnEnable, A.Trace, module)
 		if not ok then
+			local text = A:Caught("enable '" .. name .. "'", err)
 			module.enabled = false
-			module.lastError = tostring(err)
+			module.lastError = text
 			A:Print(A.Bad(A.F(L.core.enable_module.module_s_failed_enable, name))
-				.. " " .. tostring(err))
+				.. " " .. text)
 			A:Print(A.F(L.core.enable_module.run_diag, "/lattice diag"))
 		end
 	end
@@ -1058,7 +1062,10 @@ end
 local function DisableModule(name, module)
 	if not module.enabled then return end
 	module.enabled = false
-	if module.OnDisable then pcall(module.OnDisable, module) end
+	if module.OnDisable then
+		local ok, err = xpcall(module.OnDisable, A.Trace, module)
+		if not ok then A:Caught("disable '" .. name .. "'", err) end
+	end
 	A:UnregisterAllEvents(module)
 	A:UnregisterTicker(module)
 end
@@ -1231,7 +1238,10 @@ local function Boot()
 
 	-- After the modules, because the bar pages in the option tree are built from
 	-- whatever bars actually exist. Failing here costs the panel, not the HUD.
-	if A.Options then pcall(A.Options.Register, A.Options) end
+	if A.Options then
+		local ok, err = xpcall(A.Options.Register, A.Trace, A.Options)
+		if not ok then A:Caught("options", err) end
+	end
 end
 
 --- One line at login: which build this is, and where to go next.
