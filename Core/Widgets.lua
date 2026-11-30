@@ -17,34 +17,16 @@ local Media = A.Media
 --
 -- The colour-gradient API was reshaped in 10.0: SetGradientAlpha(orientation,
 -- r,g,b,a, r,g,b,a) became SetGradient(orientation, ColorMixin, ColorMixin).
--- Classic Era has been rebased onto the newer one, but pinned/older clients and
--- some private builds still expose the old shape, so probe once and cache.
+-- Both clients we ship for (Era 1.15 and Forever) have the newer one.
 -- ---------------------------------------------------------------------------
-
-local gradientMode
 
 local function SetGradient(tex, orientation, c1, c2)
 	local r1, g1, b1, a1 = c1[1], c1[2], c1[3], c1[4] or 1
 	local r2, g2, b2, a2 = c2[1], c2[2], c2[3], c2[4] or 1
 
-	if gradientMode == nil then
-		if tex.SetGradient and CreateColor then
-			local ok = pcall(tex.SetGradient, tex, orientation,
-				CreateColor(r1, g1, b1, a1), CreateColor(r2, g2, b2, a2))
-			gradientMode = ok and "new" or false
-			if ok then return end
-		end
-		if tex.SetGradientAlpha then
-			local ok = pcall(tex.SetGradientAlpha, tex, orientation, r1, g1, b1, a1, r2, g2, b2, a2)
-			gradientMode = ok and "old" or false
-			if ok then return end
-		end
-		gradientMode = false
-	end
-
-	if gradientMode == "new" then
+	if tex.SetGradient and CreateColor then
 		tex:SetGradient(orientation, CreateColor(r1, g1, b1, a1), CreateColor(r2, g2, b2, a2))
-	elseif gradientMode == "old" then
+	elseif tex.SetGradientAlpha then
 		tex:SetGradientAlpha(orientation, r1, g1, b1, a1, r2, g2, b2, a2)
 	else
 		-- No gradient support at all: fall back to the mean of the two stops.
@@ -89,11 +71,16 @@ local function StepTweens(self, elapsed)
 			t.t = t.t + (elapsed or 0)
 			if t.t >= 0 then
 				local p = math.min(1, t.t / t.d)
-				local ok, err = pcall(t.fn, W.Ease(p))
-				if not ok then A.lastFailure = "tween: " .. tostring(err) end
+				-- A tween that throws is reported and dropped, so it cannot
+				-- throw again every frame.
+				local ok, err = xpcall(t.fn, A.Trace, W.Ease(p))
+				if not ok then A:Caught("tween", err) end
 				if p >= 1 or not ok then
 					if tweens[key] == t then tweens[key] = nil end
-					if t.done then pcall(t.done) end
+					if t.done then
+						local okD, errD = xpcall(t.done, A.Trace)
+						if not okD then A:Caught("tween done", errD) end
+					end
 				end
 			end
 		end
@@ -129,14 +116,11 @@ W.__tweenDriver = function() return tweenDriver end
 
 local function AddMask(region, owner, maskPath, anchorTo)
 	if not region or not region.AddMaskTexture or not owner.CreateMaskTexture then return nil end
-	local ok, mask = pcall(function()
-		local m = owner:CreateMaskTexture()
-		m:SetTexture(maskPath, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-		m:SetAllPoints(anchorTo or region)
-		region:AddMaskTexture(m)
-		return m
-	end)
-	return ok and mask or nil
+	local m = owner:CreateMaskTexture()
+	m:SetTexture(maskPath, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+	m:SetAllPoints(anchorTo or region)
+	region:AddMaskTexture(m)
+	return m
 end
 
 W.AddMask = AddMask
@@ -364,7 +348,7 @@ function W.AuraContainersAvailable()
 		local AO, ok = C_AddOns, false
 		if AO and AO.LoadAddOn and AO.IsAddOnLoaded then
 			if not AO.IsAddOnLoaded("Blizzard_AuraContainer") then
-				pcall(AO.LoadAddOn, "Blizzard_AuraContainer")
+				AO.LoadAddOn("Blizzard_AuraContainer")
 			end
 			ok = AO.IsAddOnLoaded("Blizzard_AuraContainer") and AuraContainerSortMethod ~= nil
 		end
@@ -392,15 +376,15 @@ end
 --              the groups there are.
 --  }
 --
---  Returns the container (nil if the client would not make one) and a list of
---  what failed, each "what: why". Nothing here throws.
+--  Returns the container (nil if the client has no template for one) and a
+--  list of what failed, each "what: why".
 function W.CreateAuraContainer(parent, spec)
 	local failed = {}
-	local ok, c = pcall(CreateFrame, "AuraContainer", nil, parent, "CustomAuraContainerTemplate")
-	if not ok or not c then
-		failed[#failed + 1] = "container: " .. tostring(c)
+	if not W.AuraContainersAvailable() then
+		failed[#failed + 1] = "container: this client has no aura containers"
 		return nil, failed
 	end
+	local c = CreateFrame("AuraContainer", nil, parent, "CustomAuraContainerTemplate")
 
 	if spec.alpha then c:SetAlpha(spec.alpha) end
 	-- A rect from the start, which the engine replaces on every layout.
@@ -413,7 +397,7 @@ function W.CreateAuraContainer(parent, spec)
 	local size = spec.size
 	for _, g in ipairs(spec.groups or {}) do
 		local init = g.init
-		local okG, err = pcall(c.AddAuraGroup, c, g.key, g.filter, {
+		c:AddAuraGroup(g.key, g.filter, {
 			maxFrameCount = g.maxFrameCount,
 			layout = g.layout,
 			initializeFrame = function(button)
@@ -421,7 +405,6 @@ function W.CreateAuraContainer(parent, spec)
 				if init then init(button) end
 			end,
 		})
-		if not okG then failed[#failed + 1] = g.key .. ": " .. tostring(err) end
 	end
 
 	if spec.unit then
@@ -505,7 +488,7 @@ function W.Color(fs, c)
 	-- about. Colour is the half that did not.
 	if fs.GetObjectType and fs:GetObjectType() == "SimpleHTML" then
 		for _, kind in ipairs({ "P", "H1", "H2", "H3" }) do
-			pcall(fs.SetTextColor, fs, kind, c[1], c[2], c[3], c[4] or 1)
+			fs:SetTextColor(kind, c[1], c[2], c[3], c[4] or 1)
 		end
 		return
 	end
@@ -1074,7 +1057,7 @@ function W.CreateBar(parent, opts)
 		-- is what you want: a rounded head would read as "nearly empty".
 		local m = AddMask(bar:GetStatusBarTexture(), bar, Media.texture.barMask, bar)
 		if m and bg.AddMaskTexture then
-			pcall(bg.AddMaskTexture, bg, m)
+			bg:AddMaskTexture(m)
 			bar._mask = m
 		end
 	end
@@ -2830,8 +2813,7 @@ function W.TabState(tab, selected, hovered)
 		if art then
 			art:SetAlpha((selected or hovered) and 1 or 0.45)
 			if art.SetDesaturated then
-				pcall(art.SetDesaturated, art,
-					(not selected and not hovered) or nil)
+				art:SetDesaturated(not selected and not hovered)
 			end
 		end
 		return
@@ -3512,7 +3494,7 @@ local CHEV_FACING = {
 --  get one of them backwards.
 function W.FaceChevron(tex, facing)
 	local turns = CHEV_TURN[facing] or CHEV_DOWN
-	if tex and tex.SetRotation then pcall(tex.SetRotation, tex, turns) end
+	if tex and tex.SetRotation then tex:SetRotation(turns) end
 	return turns
 end
 

@@ -37898,11 +37898,12 @@ section("raid groundwork: one container builder, health and range unread", funct
 		check(c and c.__unit == "player" and not c.__unitBeforeGroups
 			and c.__refreshes > 0,
 			"and binds the unit after the groups, then refreshes")
-		local c2, failed2 = W.CreateAuraContainer(host, {
+		-- A bad filter is our bug, so it throws where it can be seen (#10).
+		local okBad, errBad = pcall(W.CreateAuraContainer, host, {
 			size = 18, groups = { { key = "x", filter = "NOT_A_FILTER" } } })
-		check(c2 and #failed2 == 1 and failed2[1]:find("^x: "),
-			"a group the client refuses is reported, not thrown ("
-			.. tostring(failed2[1]) .. ")")
+		check(not okBad and tostring(errBad):find("NOT_A_FILTER", 1, true),
+			"a group the client refuses throws rather than being swallowed ("
+			.. tostring(errBad) .. ")")
 	else
 		local c, failed = W.CreateAuraContainer(UIParent, { size = 18 })
 		check(c == nil and #failed == 1,
