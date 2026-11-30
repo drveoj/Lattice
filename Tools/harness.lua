@@ -6868,6 +6868,7 @@ local function MakeChatFrame(id)
 	-- `self:AddMessage(outMsg, info.r, info.g, info.b, info.id, ...)`, and that
 	-- id is the only thing that says what a finished line *is*. Modules/Chat.lua
 	-- reads it to dim system lines without touching a single event argument.
+	f.__entries = {}
 	function f:AddMessage(text, r, g, b, id)
 		-- The body colour arrives as arguments, not in the string. Recorded so a
 		-- test can see what the skin did to it.
@@ -6875,8 +6876,27 @@ local function MakeChatFrame(id)
 		self.__last = text
 		self.__lastID = id
 		self.__lines[#self.__lines + 1] = text
+		self.__entries[#self.__entries + 1] = { text, r, g, b, id }
 	end
-	function f:Clear() self.__lines = {} end
+	-- The stored lines rewritten in place (ScrollingMessageFrame.lua:95,
+	-- CircularBuffer.lua:99-114): every entry is offered to the match, and the
+	-- match and the rewrite each run under safesecurecall, so a throw in either
+	-- only costs that entry.
+	function f:TransformMessages(match, rewrite)
+		local newest = #self.__entries
+		for i, e in ipairs(self.__entries) do
+			local okM, hit = pcall(match, e[1], e[2], e[3], e[4], e[5])
+			if okM and hit then
+				local okR, text, r, g, b, id = pcall(rewrite, e[1], e[2], e[3], e[4], e[5])
+				if okR then
+					self.__entries[i] = { text, r, g, b, id }
+					self.__lines[i] = text
+					if i == newest then self.__last = text end
+				end
+			end
+		end
+	end
+	function f:Clear() self.__lines = {}; self.__entries = {} end
 
 	-- Message groups are *methods* on Classic Era; the familiar
 	-- ChatFrame_AddMessageGroup globals are aliases in
@@ -11569,6 +11589,23 @@ do
 		"\"says:\" is an em dash (got '" .. tostring(line) .. "')")
 	check(line:find("|TInterface", 1, true) ~= nil, "with a badge in front of it")
 
+	-- #15: NOTHING OF OURS IN BLIZZARD'S CALL. A replacement AddMessage ran the
+	-- rest of Blizzard's chat handler tainted, which threw on a boss's secret
+	-- line. The styling above came from a secure hook rewriting the stored line.
+	check(_G.__secureWraps and _G.__secureWraps[f.AddMessage],
+		"AddMessage is the client's secure hook, not an addon function in Blizzard's path")
+	if _G.__flavour == "camelot" then
+		local secret = _G.__SecretStandIn()
+		f:AddMessage(secret, 1, 1, 1, ChatTypeInfo.SAY and ChatTypeInfo.SAY.id)
+		check(f.__last == secret, "a secret line is stored as Blizzard handed it")
+		local after = DeliverChatMessage(f, "CHAT_MSG_SAY",
+			"after the boss", "Palabras-Firemaw", "", "", "", "", 0, 0, "", 0, 86,
+			"Player-4700-0000A1")
+		check(after and after:find("\226\128\148", 1, true) ~= nil,
+			"and the next plain line is styled with a secret one in the history ("
+			.. tostring(after) .. ")")
+	end
+
 	-- Badges are one atlas, addressed by row. Wrong row is a silent bug - it
 	-- draws *a* pill, just the wrong word - so the row is read back and checked.
 	local top = line:match("|T[^|]-:%d+:%d+:%-?%d+:%-?%d+:%d+:%d+:%d+:%d+:(%d+):")
@@ -11780,8 +11817,8 @@ do
 	check(not wf.__groups.SAY and not wf.__groups.CHANNEL,
 		"noDefaultChannels: without it this is a second general window rather"
 		.. " than a whispers tab")
-	check(wf._aetherAddMessage ~= nil,
-		"the new window is skinned like the rest - AddMessage wrapped and all")
+	check(wf._aetherLineHook ~= nil,
+		"the new window is skinned like the rest - AddMessage hooked and all")
 
 	-- Message groups are frame *methods* on Classic Era. The ChatFrame_ globals
 	-- are aliases behind the loadDeprecationFallbacks cvar, so this harness does

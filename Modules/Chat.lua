@@ -526,7 +526,7 @@ function Chat:SkinFrame(f)
 	-- Once per frame and idempotent, so a temporary window that appears later -
 	-- or the whispers tab, which is created after everything else - gets the
 	-- same treatment without this having to know when that happened.
-	self:WrapAddMessage(f)
+	self:HookAddMessage(f)
 end
 
 --- The size stays Blizzard's - it is a real setting with a real UI behind it -
@@ -2118,39 +2118,36 @@ function Chat:RewriteLine(text, id)
 	return text
 end
 
-function Chat:WrapAddMessage(f)
-	if not f or f._aetherAddMessage then return end
-	local orig = f.AddMessage
-	if type(orig) ~= "function" then return end
-
-	-- A secret line (Forever, in instances) passes through untouched: it can
-	-- be handed on but not read.
-	local wrapper
-	wrapper = function(frame, text, r, g, b, id, ...)
-		if Chat.enabled and type(text) == "string" and not A.IsSecret(text, id) then
-			text = Chat:RewriteLine(text, id)
-		end
-		return orig(frame, text, r, g, b, id, ...)
-	end
-
-	f._aetherAddMessage = orig
-	f._aetherWrapper = wrapper
-	f.AddMessage = wrapper
-end
-
---- Put the original back, but only if ours is still the one installed.
+--- Restyle each line AFTER Blizzard has added it (#15).
 --
---  Prat, WIM, Chatter and ElvUI's chat all wrap this too, and anything that
---  loaded after us wrapped *our* wrapper. Assigning the original back over the
---  top of theirs would uninstall them silently for the rest of the session,
---  which is a worse thing to do to somebody than leaving one wrapper in place
---  that checks `Chat.enabled` on every call and does nothing.
-function Chat:UnwrapAddMessage(f)
-	if not f or not f._aetherAddMessage then return end
-	if f.AddMessage == f._aetherWrapper then
-		f.AddMessage = f._aetherAddMessage
-		f._aetherAddMessage, f._aetherWrapper = nil, nil
-	end
+--  Not a replacement AddMessage: Blizzard's chat handler calls it, so a
+--  function of ours there ran the rest of the handler tainted, and its Lua
+--  string calls threw on a secret line ("string conversion on a secret
+--  string value", at the start of a boss fight). A hooksecurefunc leaves the
+--  call Blizzard's. The line is then rewritten in place with
+--  TransformMessages, which is how Blizzard edits a censored line once it is
+--  approved (ChatFrameUtil.lua:868-891). A secret line is left as it is.
+--
+--  A hook cannot be removed, so it checks Chat.enabled on every line.
+function Chat:HookAddMessage(f)
+	if not f or f._aetherLineHook then return end
+	if not (f.AddMessage and f.TransformMessages and hooksecurefunc) then return end
+	f._aetherLineHook = true
+
+	hooksecurefunc(f, "AddMessage", function(frame, text, r, g, b, id)
+		if not Chat.enabled or A.IsSecret(text, id) or type(text) ~= "string" then return end
+		local styled = Chat:RewriteLine(text, id)
+		if styled == text then return end
+		-- The first stored copy of this exact text. Every entry is looked at,
+		-- and any of them may be secret, so that is asked before comparing.
+		local done = false
+		frame:TransformMessages(function(message)
+			return not done and not A.IsSecret(message) and message == text
+		end, function(_, ...)
+			done = true
+			return styled, ...
+		end)
+	end)
 end
 
 -- ---------------------------------------------------------------------------
@@ -2619,9 +2616,9 @@ function Chat:DiagnoseLines()
 			.. A.Dim("left as Blizzard's: " .. table.concat(kept, " ")))
 	end
 
-	local wrapped = 0
-	EachFrame(function(f) if f._aetherAddMessage then wrapped = wrapped + 1 end end)
-	say("AddMessage wrapped", wrapped > 0, wrapped .. " frame(s)")
+	local hooked = 0
+	EachFrame(function(f) if f._aetherLineHook then hooked = hooked + 1 end end)
+	say("AddMessage hooked", hooked > 0, hooked .. " frame(s)")
 
 	local wf = self:WhisperFrame()
 	say("whispers tab", wf ~= nil, wf and (wf:GetName() or "?") or "not created")
@@ -2731,12 +2728,11 @@ function Chat:OnDisable()
 	if self.panel then self.panel:Hide() end
 
 	-- The line work *does* come off cleanly, unlike the frame skin below: a
-	-- filter can be removed, a format string put back and a wrapped method
-	-- unwrapped. Lines already in the log keep the colours they were built with,
-	-- because a line is a string that was assembled once.
+	-- filter can be removed, a format string put back, and the AddMessage hook
+	-- stands aside once Chat.enabled is false. Lines already in the log keep
+	-- the look they were built with.
 	self:RemoveLineFilters()
 	self:RestoreFormats()
-	EachFrame(function(f) Chat:UnwrapAddMessage(f) end)
 	-- Blizzard's own look does not come back without a reload, and saying so is
 	-- better than pretending: every region we hid is hidden, and the functions
 	-- that would re-show them are the ones we are hooked onto.
