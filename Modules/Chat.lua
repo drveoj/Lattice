@@ -1977,6 +1977,41 @@ local function Reshape(fmt, dropLeadIn, emDash)
 	return lead .. spec .. tail
 end
 
+-- Forever joins a possibly secret message onto these strings. A string we
+-- wrote taints that join, and in an instance it throws and the line is lost
+-- (#11). So there the strings stay Blizzard's and the finished line is
+-- reshaped instead, in RewriteLine.
+local SECRETS = type(_G.issecretvalue) == "function"
+
+--- The chat type ids a kind's lines arrive with. Channel lines carry their
+--  channel's id (CHANNEL1..n), not CHANNEL's.
+local function KindIDs(kind)
+	local ids, CTI = {}, _G.ChatTypeInfo or {}
+	local function add(k)
+		local info = CTI[k]
+		if info and type(info.id) == "number" and info.id > 0 then ids[#ids + 1] = info.id end
+	end
+	add(kind)
+	if kind == "CHANNEL" then
+		for i = 1, (_G.MAX_WOW_CHAT_CHANNELS or 20) do add("CHANNEL" .. i) end
+	end
+	return ids
+end
+
+--- The finished-line version of Reshape: the tail follows the player link's
+--  closing "|h", and the lead-in sits just before its opening "|H".
+local function ReshapeLine(text, s)
+	if s.newTail then
+		local at = text:find("|h" .. s.tail, 1, true)
+		if at then text = text:sub(1, at + 1) .. s.newTail .. text:sub(at + 2 + #s.tail) end
+	end
+	if s.lead then
+		local at = text:find(s.lead .. "|H", 1, true)
+		if at then text = text:sub(1, at - 1) .. text:sub(at + #s.lead) end
+	end
+	return text
+end
+
 --- Reshape or restore every `CHAT_<type>_GET` this module owns.
 --
 --  The originals are captured the first time and never re-captured, so turning
@@ -1993,16 +2028,28 @@ function Chat:ApplyFormats()
 	local on = self.enabled and cfg.styleLines ~= false and (emDash or badges)
 
 	self._formats = self._formats or {}
+	self._shapes, self._shapeKinds = {}, {}
 	for _, kind in ipairs(FORMAT_TYPES) do
 		local key = "CHAT_" .. kind .. "_GET"
 		if self._formats[key] == nil then self._formats[key] = _G[key] or false end
 
 		local orig = self._formats[key]
 		if orig then
-			if on and Reshapable(orig) then
-				local dropLeadIn = badges and kind:find("INFORM$") ~= nil
+			local dropLeadIn = badges and kind:find("INFORM$") ~= nil
+			if on and Reshapable(orig) and SECRETS then
+				local lead, _, tail = orig:match("^(.-)(%%[%-%d%.]*s)(.*)$")
+				local s = {
+					tail = tail,
+					newTail = emDash and (" " .. EM_DASH .. " ") or nil,
+					lead = dropLeadIn and lead ~= "" and lead or nil,
+				}
+				if s.newTail or s.lead then
+					for _, id in ipairs(KindIDs(kind)) do self._shapes[id] = s end
+					self._shapeKinds[kind] = true
+				end
+			elseif on and Reshapable(orig) then
 				_G[key] = Reshape(orig, dropLeadIn, emDash) or orig
-			else
+			elseif _G[key] ~= orig then
 				_G[key] = orig
 			end
 		end
@@ -2010,8 +2057,9 @@ function Chat:ApplyFormats()
 end
 
 function Chat:RestoreFormats()
+	self._shapes, self._shapeKinds = nil, nil
 	for key, orig in pairs(self._formats or {}) do
-		if orig then _G[key] = orig end
+		if orig and _G[key] ~= orig then _G[key] = orig end
 	end
 end
 
@@ -2036,6 +2084,9 @@ end
 function Chat:RewriteLine(text, id)
 	local cfg = A.Config:Module("chat")
 	if cfg.styleLines == false then return text end
+
+	local shape = self._shapes and id and self._shapes[id]
+	if shape then text = ReshapeLine(text, shape) end
 
 	-- Strip first, dim second, and the order is load-bearing rather than
 	-- arbitrary: CHANNEL_PREFIX is anchored at `^`, so wrapping the line in a
@@ -2556,7 +2607,7 @@ function Chat:DiagnoseLines()
 			kept[#kept + 1] = kind .. "(untouched)"
 		elseif orig == false then
 			kept[#kept + 1] = kind .. "(absent)"
-		elseif _G[key] ~= orig then
+		elseif _G[key] ~= orig or (self._shapeKinds and self._shapeKinds[kind]) then
 			reshaped[#reshaped + 1] = kind
 		else
 			kept[#kept + 1] = kind
