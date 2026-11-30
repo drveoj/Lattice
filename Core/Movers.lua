@@ -67,6 +67,13 @@ Movers.VALID_POINTS = VALID_POINTS
 
 local function round(v) return math.floor((v or 0) + 0.5) end
 
+--- Run a module's callback: one that throws is reported and cannot stop the
+--  rest of a pass over the registry.
+local function Call(where, fn, ...)
+	local ok, err = xpcall(fn, A.Trace, ...)
+	if not ok then A:Caught("movers " .. where, err) end
+end
+
 local function UIScale() return UIParent:GetEffectiveScale() or 1 end
 
 -- ---------------------------------------------------------------------------
@@ -249,9 +256,7 @@ local function SavePosition(entry, carried)
 	-- default, so a frame you just dragged goes home a few seconds later.
 	--
 	-- So a module that borrows somebody else's frame says how to tell them.
-	-- pcall because this is somebody else's function and it is being handed a
-	-- frame we have just re-anchored.
-	if entry.onPlaced then pcall(entry.onPlaced, f) end
+	if entry.onPlaced then Call("onPlaced", entry.onPlaced, f) end
 end
 
 --- Where 1.x put a node: its screen record, or its default.
@@ -354,7 +359,7 @@ local function RestorePosition(entry, depth)
 	-- Hooking those paths one at a time was three fixes and counting. Telling
 	-- the owner what we did means its answer is already ours, and the paths we
 	-- never find give the right result anyway.
-	if entry.onPlaced then pcall(entry.onPlaced, entry.frame) end
+	if entry.onPlaced then Call("onPlaced", entry.onPlaced, entry.frame) end
 end
 
 --- After a node moves, everything hanging from it has moved too - carried by
@@ -2118,7 +2123,7 @@ function Movers:OnPlaced(owner, fn)
 	Movers.placedListeners[owner] = fn
 end
 function Movers:NotifyPlaced()
-	for _, fn in pairs(Movers.placedListeners) do pcall(fn) end
+	for _, fn in pairs(Movers.placedListeners) do Call("placed listener", fn) end
 end
 
 --- Every registered node takes its parent from the store again.
@@ -2169,7 +2174,7 @@ A:RegisterEvent(Movers, "PLAYER_REGEN_ENABLED", function()
 		Movers._previewsOff = nil
 		if not Movers.unlocked then
 			for _, entry in pairs(Movers.registry) do
-				if entry.preview then pcall(entry.preview, false) end
+				if entry.preview then Call("preview", entry.preview, false) end
 			end
 		end
 	end
@@ -2190,13 +2195,13 @@ end)
 function Movers:OnLockChanged(key, fn)
 	if type(fn) ~= "function" then return end
 	Movers.watchers[key] = fn
-	pcall(fn, Movers.unlocked)
+	Call("lock watcher", fn, Movers.unlocked)
 end
 
---- pcall per watcher: one module throwing must not leave the REST of the UI
---  half-unlocked, which is a worse state than either.
+--- One call per watcher: one module throwing must not leave the REST of the
+--  UI half-unlocked, which is a worse state than either.
 local function Announce()
-	for _, fn in pairs(Movers.watchers) do pcall(fn, Movers.unlocked) end
+	for _, fn in pairs(Movers.watchers) do Call("lock watcher", fn, Movers.unlocked) end
 end
 
 -- ---------------------------------------------------------------------------
@@ -2347,7 +2352,7 @@ function Movers:Unlock(only, quiet)
 		if not only or only[name] then
 			-- Preview first: the handle takes its size from the frame, so a frame
 			-- that is still collapsed gets a handle nobody can grab.
-			if entry.preview then pcall(entry.preview, true) end
+			if entry.preview then Call("preview", entry.preview, true) end
 			if not entry.handle then CreateHandle(entry) end
 			DressHandle(entry)
 			entry.handle:Show()
@@ -2391,7 +2396,7 @@ function Movers:Lock(quiet)
 			if fight then
 				Movers._previewsOff = true
 			else
-				pcall(entry.preview, false)
+				Call("preview", entry.preview, false)
 			end
 		end
 	end

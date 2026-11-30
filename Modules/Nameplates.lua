@@ -1136,14 +1136,13 @@ local function Borrow(name, value)
 	if now == nil or now == value then return end
 	local store = Borrowed()
 	if store[name] == nil then store[name] = now end
-	pcall(SetCVar, name, value)
+	SetCVar(name, value)
 end
 
 --- The roman member only: Outfit has no CJK or Cyrillic glyphs.
 local function RomanMember(family)
 	if family.GetFontObjectForAlphabet then
-		local ok, obj = pcall(family.GetFontObjectForAlphabet, family, "roman")
-		if ok and obj then return obj end
+		return family:GetFontObjectForAlphabet("roman") or family
 	end
 	return family
 end
@@ -1178,7 +1177,7 @@ end
 local function LeaveInstanceLook()
 	local store = Borrowed()
 	for name, was in pairs(store) do
-		if GetCVar and GetCVar(name) ~= nil then pcall(SetCVar, name, was) end
+		if GetCVar and GetCVar(name) ~= nil then SetCVar(name, was) end
 		store[name] = nil
 	end
 	RestorePlateFont()
@@ -1230,9 +1229,9 @@ local function ApplyCVars(initial)
 			-- not on this client
 		elseif mode and HANDS_OFF[name] then
 			local want = entering and INSTANCE_SET[mode][name]
-			if want and now ~= want then pcall(SetCVar, name, want) end
+			if want and now ~= want then SetCVar(name, want) end
 		elseif now ~= "1" then
-			pcall(SetCVar, name, "1")
+			SetCVar(name, "1")
 		end
 	end
 
@@ -1266,14 +1265,14 @@ local function ApplyCVars(initial)
 	if initial and cfg().alwaysShow ~= false and GetCVar
 		and GetCVar("nameplateShowAll") ~= nil
 		and GetCVar("nameplateShowAll") ~= "1" then
-		pcall(SetCVar, "nameplateShowAll", "1")
+		SetCVar("nameplateShowAll", "1")
 	end
 
 	local far = tonumber(cfg().maxDistance)
 	if far and GetCVar and GetCVar("nameplateMaxDistance") ~= nil then
 		far = math.max(20, math.min(41, far))
 		if GetCVar("nameplateMaxDistance") ~= tostring(far) then
-			pcall(SetCVar, "nameplateMaxDistance", tostring(far))
+			SetCVar("nameplateMaxDistance", tostring(far))
 		end
 	end
 end
@@ -1470,7 +1469,8 @@ function NP:OnEnable()
 		for event in pairs(CAST_EVENTS) do
 			-- CallbackHandler embeds RegisterCallback with the TARGET first:
 			-- lib.RegisterCallback(target, event, handler).
-			pcall(LibCC.RegisterCallback, self, event, relay)
+			local ok, err = xpcall(LibCC.RegisterCallback, A.Trace, self, event, relay)
+			if not ok then A:Caught("nameplates LibClassicCasterino", err) end
 		end
 	end
 	A:RegisterTicker(self, TickChips)

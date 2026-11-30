@@ -165,39 +165,34 @@ end
 local function PowerMax(name, unmodified)
 	local t = PowerType(name)
 	if t == nil or not _G.UnitPowerMax then return 0 end
-	local ok, v = pcall(_G.UnitPowerMax, "player", t, unmodified)
-	return (ok and Plain(v)) or 0
+	return Plain(_G.UnitPowerMax("player", t, unmodified)) or 0
 end
 
 local function Power(name, unmodified)
 	local t = PowerType(name)
 	if t == nil or not _G.UnitPower then return 0 end
-	local ok, v = pcall(_G.UnitPower, "player", t, unmodified)
-	return (ok and Plain(v)) or 0
+	return Plain(_G.UnitPower("player", t, unmodified)) or 0
 end
 
 --- This character's spec index, or nil where the client has no such notion.
 local function Spec()
 	local S = _G.C_SpecializationInfo
 	if not S or not S.GetSpecialization then return nil end
-	local ok, i = pcall(S.GetSpecialization)
-	return ok and i or nil
+	return Plain(S.GetSpecialization())
 end
 
 --- Combo points: the target's on Era, the player's own on WoW Forever.
 local function ComboPoints()
 	if A.isCamelot then return Power("ComboPoints") end
 	if not _G.GetComboPoints then return 0 end
-	local ok, n = pcall(_G.GetComboPoints, "player", "target")
-	return (ok and Plain(n)) or 0
+	return Plain(_G.GetComboPoints("player", "target")) or 0
 end
 
 --- Is this druid a cat? A client that cannot say gets the row on the
 --  maximum's word alone, which is how the Mists build drew it.
 local function InCatForm()
 	if not _G.GetShapeshiftFormID then return true end
-	local ok, id = pcall(_G.GetShapeshiftFormID)
-	return ok and id == CAT_FORM
+	return Plain(_G.GetShapeshiftFormID()) == CAT_FORM
 end
 
 -- Rune type -> the hue that rune is drawn in. The client's own numbering, from
@@ -214,13 +209,13 @@ local RUNE_HUE = { "runeBlood", "runeFrost", "runeUnholy", "runeDeath" }
 local function Rune(i)
 	local hue = "runeBlood"
 	if _G.GetRuneType then
-		local ok, t = pcall(_G.GetRuneType, i)
-		if ok and RUNE_HUE[t] then hue = RUNE_HUE[t] end
+		local t = Plain(_G.GetRuneType(i))
+		if t and RUNE_HUE[t] then hue = RUNE_HUE[t] end
 	end
 
 	if not _G.GetRuneCooldown then return hue, 1 end
-	local ok, start, duration, ready = pcall(_G.GetRuneCooldown, i)
-	if not ok then return hue, 1 end
+	local start, duration, ready = _G.GetRuneCooldown(i)
+	if A.IsSecret(start, duration, ready) then return hue, 1 end
 	if ready or not start or not duration or duration <= 0 then return hue, 1 end
 
 	local now = GetTime and GetTime() or 0
@@ -339,8 +334,9 @@ local ECLIPSE_LUNAR, ECLIPSE_SOLAR = 48518, 48517
 local function HasAura(spellID)
 	local C = _G.C_UnitAuras
 	if not C or not C.GetPlayerAuraBySpellID then return false end
-	local ok, aura = pcall(C.GetPlayerAuraBySpellID, spellID)
-	return (ok and aura) and true or false
+	local aura = C.GetPlayerAuraBySpellID(spellID)
+	if A.IsSecret(aura) then return false end
+	return aura and true or false
 end
 
 -- ---------------------------------------------------------------------------
@@ -689,7 +685,7 @@ function RS:Build()
 	-- the shelf meets the capsule flush.
 	local tray = CreateFrame("Frame", "AetherUIResourceTray", host)
 	tray:SetPoint("TOP", host, "BOTTOM", 0, 0)   -- re-anchored in Refresh
-	if tray.SetClipsChildren then pcall(tray.SetClipsChildren, tray, true) end
+	if tray.SetClipsChildren then tray:SetClipsChildren(true) end
 
 	-- ABOVE the capsule rather than below it: the clip does the hiding, and
 	-- being above keeps the capsule's own shadow off the top of the shelf.
