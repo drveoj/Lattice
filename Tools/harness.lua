@@ -37830,37 +37830,6 @@ section("threat: the probe reads the client rather than the plan", function()
 	A.Errors.ShowText = realShow
 end)
 
-section("probe: a bare raid header", function()
-	-- A RAID-FRAMES PROBE (2026-10-23), kept for a re-run at Forever's launch.
-	-- Up, reported, and down again on a second run; whether the client fills
-	-- it is the client's to answer. (The snippet probe beside it is gone: both
-	-- routes ran on Forever 1.60.1.)
-	local shown = nil
-	local realShow = A.Errors.ShowText
-	A.Errors.ShowText = function(_, text) shown = text return end
-	local run = SlashCmdList["AETHERUI"]
-
-	local ok, err = pcall(run, "probe header")
-	check(ok and shown and shown:find("cells:", 1, true)
-		and shown:find("AuraContainer", 1, true),
-		"the header probe goes up and reports its cells (" .. tostring(err) .. ")")
-	check(_G["LatticeProbeHeader"] and _G["LatticeProbeHeader"]:IsShown(),
-		"and the header is on screen")
-	shown = nil
-	run("probe header")
-	check(shown and shown:find("taken down", 1, true)
-		and not _G["LatticeProbeHeader"]:IsShown(), "and a second run takes it down")
-	_G.__inCombat = true
-	shown = nil
-	run("probe header")
-	check(shown and shown:find("in combat", 1, true)
-		and not _G["LatticeProbeHeader"]:IsShown(),
-		"in a fight it leaves the header alone")
-	_G.__inCombat = false
-
-	A.Errors.ShowText = realShow
-end)
-
 section("raid groundwork: one container builder, health and range unread", function()
 	-- PHASE 0 OF THE RAID BUILD (2026-10-23). Helpers the raid cells will use,
 	-- held here before anything draws with them.
