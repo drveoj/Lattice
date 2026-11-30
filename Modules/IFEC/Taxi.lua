@@ -46,7 +46,8 @@ end
 local function announce(event, flight)
 	for _, fn in ipairs(Taxi.listeners) do
 		-- One bad listener must not cost the others, or the flight timer.
-		pcall(fn, event, flight)
+		local ok, err = xpcall(fn, A.Trace, event, flight)
+		if not ok then A:Caught("taxi listener", err) end
 	end
 end
 

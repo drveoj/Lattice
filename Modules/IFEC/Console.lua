@@ -518,10 +518,10 @@ function IF:HideInterface(hide)
 	if GameTooltip and not InCombatLockdown() then
 		if hide then
 			self._tipParent = GameTooltip:GetParent()
-			pcall(GameTooltip.SetParent, GameTooltip, self:Top())
+			GameTooltip:SetParent(self:Top())
 			self:GuardTooltip()
 		elseif self._tipParent then
-			pcall(GameTooltip.SetParent, GameTooltip, self._tipParent)
+			GameTooltip:SetParent(self._tipParent)
 			self._tipParent = nil
 		end
 	end
@@ -552,8 +552,8 @@ function IF:OpenWindows()
 	wipe(openNow)
 	if GetUIPanel then
 		for _, key in ipairs(PANEL_SLOTS) do
-			local ok, f = pcall(GetUIPanel, key)
-			if ok and Open(f) then openNow[f] = true end
+			local f = GetUIPanel(key)
+			if Open(f) then openNow[f] = true end
 		end
 	end
 	for _, name in ipairs(_G.UISpecialFrames or {}) do
@@ -573,13 +573,16 @@ function IF:LiftWindows(on)
 	local want = on and self:OpenWindows() or {}
 	for f in pairs(self.lifted) do
 		if not want[f] then
-			pcall(f.SetIgnoreParentAlpha, f, false)
+			f:SetIgnoreParentAlpha(false)
 			self.lifted[f] = nil
 		end
 	end
 	for f in pairs(want) do
 		if not self.lifted[f] and not (f.IsIgnoringParentAlpha and f:IsIgnoringParentAlpha()) then
-			if pcall(f.SetIgnoreParentAlpha, f, true) then self.lifted[f] = true end
+			if f.SetIgnoreParentAlpha then
+				f:SetIgnoreParentAlpha(true)
+				self.lifted[f] = true
+			end
 		end
 	end
 end
@@ -734,8 +737,7 @@ function IF:RequestJumpOff()
 	if self._jumpAsked then return false end
 	if not TaxiRequestEarlyLanding then return false end
 
-	local ok = pcall(TaxiRequestEarlyLanding)
-	if not ok then return false end
+	TaxiRequestEarlyLanding()
 
 	self._jumpAsked = true
 	self:PaintJumpOff()

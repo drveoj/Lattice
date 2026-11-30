@@ -186,9 +186,10 @@ function Registry:Drain()
 
 	local taken = 0
 	for _, manifest in ipairs(pending) do
-		-- pcall because this is the first time we touch a stranger's table.
-		local ok = pcall(self.Register, self, manifest)
-		if ok then taken = taken + 1 end
+		-- Another addon's table, touched for the first time: a bad one is
+		-- reported and skipped.
+		local ok, err = xpcall(self.Register, A.Trace, self, manifest)
+		if ok then taken = taken + 1 else A:Caught("IFEC pack", err) end
 	end
 
 	_G.AetherUI_IFEC_Pending = nil

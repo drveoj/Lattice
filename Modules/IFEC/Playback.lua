@@ -53,7 +53,8 @@ end
 
 local function announce(event, ...)
 	for _, fn in ipairs(Playback.listeners) do
-		pcall(fn, event, ...)
+		local ok, err = xpcall(fn, A.Trace, event, ...)
+		if not ok then A:Caught("playback listener", err) end
 	end
 end
 
@@ -113,16 +114,16 @@ local function takeChannel()
 	local store = heldStore()
 	if GetCVar and SetCVar then
 		for name, want in pairs(HELD) do
-			local ok, was = pcall(GetCVar, name)
-			if ok and was ~= nil then
+			local was = GetCVar(name)
+			if was ~= nil then
 				if store then store[name] = was end
-				if was ~= want then pcall(SetCVar, name, want) end
+				if was ~= want then SetCVar(name, want) end
 			end
 		end
 	end
 	-- And stop what it is playing this second: the CVar governs what starts
 	-- next, not what is already sounding.
-	if StopMusic then pcall(StopMusic) end
+	if StopMusic then StopMusic() end
 
 	-- Zen loops an ambient track and PlayMusic replaces whatever is on the
 	-- channel, so the two would fight for a whole flight. The console wins
@@ -131,7 +132,7 @@ local function takeChannel()
 	local Z = A:GetModule("zen")
 	if Z and Z.enabled and Z.RestoreAudio and not Playback._hadZen then
 		Playback._hadZen = true
-		pcall(Z.RestoreAudio, Z)
+		Z:RestoreAudio()
 	end
 end
 
@@ -145,7 +146,7 @@ local function giveChannelBack()
 	if store and SetCVar then
 		for name in pairs(HELD) do
 			if store[name] ~= nil then
-				pcall(SetCVar, name, store[name])
+				SetCVar(name, store[name])
 				store[name] = nil
 			end
 		end
@@ -157,7 +158,7 @@ local function giveChannelBack()
 		-- Only if zen is still up. Handing the channel back to something that
 		-- has since ended would start a track nobody asked for.
 		if Z and Z.enabled and Z._zen and Z.SetAudio then
-			pcall(Z.SetAudio, Z, 1)
+			Z:SetAudio(1)
 		end
 	end
 end
@@ -195,10 +196,9 @@ function Playback:Recover()
 	-- that already knows something was left behind - a clean reload clears the
 	-- store on the way out and never comes through here.
 	if holding and GetCVar and SetCVar then
-		local ok, was = pcall(GetCVar, "Sound_EnableAmbience")
-		if ok and was == "1" then
-			pcall(SetCVar, "Sound_EnableAmbience", 0)
-			pcall(SetCVar, "Sound_EnableAmbience", 1)
+		if GetCVar("Sound_EnableAmbience") == "1" then
+			SetCVar("Sound_EnableAmbience", 0)
+			SetCVar("Sound_EnableAmbience", 1)
 		end
 	end
 
@@ -221,7 +221,7 @@ Playback.handles = {}
 
 local function stopHandle()
 	if StopSound then
-		for _, h in ipairs(Playback.handles) do pcall(StopSound, h) end
+		for _, h in ipairs(Playback.handles) do StopSound(h) end
 	end
 	Playback.handles = {}
 end
@@ -236,7 +236,7 @@ local function keepLast()
 	local keep = Playback.handles[#Playback.handles]
 	if StopSound then
 		for i = 1, #Playback.handles - 1 do
-			pcall(StopSound, Playback.handles[i])
+			StopSound(Playback.handles[i])
 		end
 	end
 	Playback.handles = keep and { keep } or {}
@@ -244,7 +244,7 @@ end
 
 local function cancelTimer()
 	if Playback.timer and Playback.timer.Cancel then
-		pcall(Playback.timer.Cancel, Playback.timer)
+		Playback.timer:Cancel()
 	end
 	Playback.timer = nil
 end
@@ -447,8 +447,8 @@ function Playback:PlayAt(n)
 	-- go on most flights and ended the programme instead. A skip button that
 	-- stops the music is not a skip button.
 	if not item and self.refill and not self.stopped then
-		local ok, extra = pcall(self.refill, n)
-		if ok and extra and self.queue then
+		local extra = self.refill(n)
+		if extra and self.queue then
 			self.queue[n] = extra
 			item = extra
 		end
