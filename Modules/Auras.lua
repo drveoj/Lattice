@@ -1368,14 +1368,17 @@ function Aur:BuildForever()
 	if not Words().timerOpts then F.timerRule = false end
 end
 
---- Room left under the PLAYER capsule for the class resource tray, which
---  hangs from the same lower edge the player's debuffs do. Fixed for the
---  character rather than following the tray, which comes and goes in a fight
---  that these rows cannot move in - see Modules/Resources.lua.
+--- Room left for the class resource tray under the capsule it hangs from -
+--  the player's, or the target's when combo points are set to go there - on
+--  the same lower edge as that unit's debuffs. Fixed for the character rather
+--  than following the tray, which comes and goes in a fight that these rows
+--  cannot move in - see Modules/Resources.lua.
 local function TrayRoom(t)
-	if t.unit ~= "player" or t.above then return 0 end
+	if t.above then return 0 end
 	local RS = A:GetModule("resources")
-	return (RS and RS.ReserveHeight) and RS:ReserveHeight() or 0
+	if not (RS and RS.ReserveHeight and RS.HostUnit) then return 0 end
+	if t.unit ~= RS:HostUnit() then return 0 end
+	return RS:ReserveHeight()
 end
 
 --- Place every tray again, on whichever path this client draws them with.

@@ -229,6 +229,10 @@ Config.defaults = {
 				--  for a full builder. Both of those ARE the tray being visible
 				--  out of combat, which is the thing being switched off.
 				display = "on",
+				-- player | target. Combo points belong to the target, so they
+				-- can hang under its capsule instead (#24). Only a tray that is
+				-- nothing but combo points moves.
+				comboAt = "player",
 			},
 
 			-- Threat: the ring round the pip, the escalation on the capsule and

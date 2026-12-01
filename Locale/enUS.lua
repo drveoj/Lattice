@@ -1614,6 +1614,12 @@ L["options.resources.display.desc"] =
 	"The shelf under your own frame carrying combo points and the like. In"
 	.. " combat only drops the three-second grace after a change and the"
 	.. " dimmed full-bar state with it."
+L["options.resources.combo_at.name"] = "Combo points"
+L["options.resources.combo_at.player"] = "Under your frame"
+L["options.resources.combo_at.target"] = "Under the target"
+L["options.resources.combo_at.desc"] =
+	"Combo points belong to the target, so they can sit under its frame"
+	.. " instead of yours. The target's debuffs move down to make room."
 L["options.resources.enabled.name"] = "Class resources"
 L["options.resources.enabled.desc"] =
 	"Off removes the tray entirely. Characters with no secondary resource"

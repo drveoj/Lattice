@@ -629,6 +629,12 @@ local function UnitFramesGroup()
 				combat = L.options.resources.display.combat,
 				off    = L.options.resources.display.never,
 			}),
+		resourceComboAt = choice(L.options.resources.combo_at.name,
+			L.options.resources.combo_at.desc,
+			{ "modules", "resources", "comboAt" }, {
+				player = L.options.resources.combo_at.player,
+				target = L.options.resources.combo_at.target,
+			}),
 		resourceEnabled = toggle(L.options.resources.enabled.name,
 			L.options.resources.enabled.desc,
 			{ "modules", "resources", "enabled" }),

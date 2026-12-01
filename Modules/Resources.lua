@@ -42,8 +42,10 @@
 	corners are cut off square and the shelf meets the capsule flush - the
 	handoff's "0 0 16 16" out of a nine-slice with one radius on all four.
 
-	ONLY THE PLAYER. Not the party capsules - not even your own - not the target,
-	not a nameplate. One place to look.
+	ONLY THE PLAYER - OR THE TARGET, FOR COMBO POINTS. Not the party capsules,
+	not a nameplate. Combo points belong to the target, so a setting can hang
+	a combo-only tray under the target capsule instead (#24); the target's
+	debuffs then keep the room. See HostUnit.
 
 	THE DEBUFFS UNDER IT. The player's debuff row hangs from the same lower edge
 	of the capsule, so a character who can have a tray has the debuffs hung one
@@ -542,9 +544,9 @@ end
 --  change of character state (level, spec, settings) - never mid-fight in
 --  practice, and Auras defers its own re-anchoring if it is.
 function RS:Reserve()
-	local h = self:ReserveHeight()
-	if h == self._reserve then return end
-	self._reserve = h
+	local h, unit = self:ReserveHeight(), self:HostUnit()
+	if h == self._reserve and unit == self._reserveUnit then return end
+	self._reserve, self._reserveUnit = h, unit
 	local Aur = A:GetModule("auras")
 	if Aur and Aur.enabled and Aur.Reanchor then Aur:Reanchor() end
 end
@@ -707,11 +709,38 @@ function RS:Build()
 	return tray
 end
 
---- The frame the tray hangs from: the player capsule, and nothing else ever.
+--- Which capsule the tray hangs from. The target's only when the setting
+--  asks and every row this character can have is combo points: those belong
+--  to the target, anything else is the player's own (#24).
+function RS:HostUnit()
+	if (cfg().comboAt or "player") ~= "target" then return "player" end
+	local rows = self:PossibleRows()
+	if #rows == 0 then return "player" end
+	for _, row in ipairs(rows) do
+		if row.key ~= "combo" then return "player" end
+	end
+	return "target"
+end
+
+--- The capsule the tray hangs from.
 function RS:Host()
 	local UF = A:GetModule("unitframes")
 	if not UF or not UF.enabled then return nil end
-	return UF.player
+	return UF[self:HostUnit()]
+end
+
+--- Move the tray under the capsule it should hang from. A child of the
+--  capsule, so on the target it goes when the target does. Out of combat
+--  only: the capsules are secure, and a setting changed mid-fight takes
+--  effect when it ends.
+function RS:Rehost()
+	local tray, host = self.tray, self:Host()
+	if not (tray and host) or tray:GetParent() == host then return end
+	if InCombatLockdown() then self._rehostAfterFight = true return end
+	self._rehostAfterFight = nil
+	tray:SetParent(host)
+	tray:SetFrameStrata(host:GetFrameStrata())
+	tray:SetFrameLevel((host:GetFrameLevel() or 1) + 1)
 end
 
 --- One pooled pip, built on demand and kept.
@@ -884,8 +913,10 @@ function RS:Refresh()
 
 	-- The clip window IS the visible shelf, so one padding down from its top is
 	-- one padding down from the capsule's lower edge and there is no offset to
-	-- carry.
-	local host = self:Host()
+	-- carry. It is laid out against the capsule it is parented to, which is
+	-- the wanted one except during a fight that started before a rehost.
+	self:Rehost()
+	local host = tray:GetParent()
 	local widest, y = 0, TRAY_PAD_Y
 
 	for i, row in ipairs(rows) do
@@ -1102,9 +1133,11 @@ function RS:OnEnable()
 		RS:Touch() RS:Refresh()
 	end)
 
-	for _, ev in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
-		A:RegisterEvent(self, ev, function() RS:UpdateVisibility() end)
-	end
+	A:RegisterEvent(self, "PLAYER_REGEN_DISABLED", function() RS:UpdateVisibility() end)
+	A:RegisterEvent(self, "PLAYER_REGEN_ENABLED", function()
+		if RS._rehostAfterFight then RS:Refresh() end
+		RS:UpdateVisibility()
+	end)
 
 	self:Refresh()
 	self:Reserve()

@@ -16727,6 +16727,71 @@ do
 	check(debuffY() == yNone, "and a class with no tray puts them back under the capsule")
 end
 
+print("== class resources: combo points under the target (#24) ==")
+do
+	local Aur = A:GetModule("auras")
+	local UFm = A:GetModule("unitframes")
+	local cfg = A.db.profile.modules.resources
+	local function debuffY(key)
+		local f
+		if Aur.forever then
+			for _, t in ipairs(Aur.forever.trays) do
+				if t.key == key then f = t.host end
+			end
+		else
+			for _, t in ipairs(Aur.trays or {}) do
+				if t.key == key then f = t.display.frame end
+			end
+		end
+		return f and select(5, f:GetPoint(1))
+	end
+
+	beResource("ROGUE", { [PT.ComboPoints] = { cur = 0, max = 5 } })
+	local room = RSm:ReserveHeight()
+	local pY, tY = debuffY("playerDebuffs"), debuffY("targetDebuffs")
+	check(RSm:HostUnit() == "player" and RSm.tray:GetParent() == UFm.player,
+		"by default the combo points hang under your own frame")
+
+	cfg.comboAt = "target"
+	RSm:OnConfigChanged()
+	check(RSm:HostUnit() == "target" and RSm.tray:GetParent() == UFm.target,
+		"set to the target, the tray is a child of the target frame, so it hides"
+		.. " when you have no target")
+	local pt, rel, _, _, yoff = RSm.tray:GetPoint(1)
+	check(pt == "TOP" and rel == UFm.target,
+		"its top edge lines up with the bottom of the target frame (" .. tostring(pt) .. ")")
+	local pY2, tY2 = debuffY("playerDebuffs"), debuffY("targetDebuffs")
+	check(pY and pY2 and math.abs((pY2 - pY) - room) < 0.01,
+		"your debuffs move up to sit directly under your frame ("
+		.. tostring(pY) .. " -> " .. tostring(pY2) .. ")")
+	check(tY and tY2 and math.abs((tY - tY2) - room) < 0.01,
+		"and the target's debuffs move down by the tray's height, to sit below it ("
+		.. tostring(tY) .. " -> " .. tostring(tY2) .. ")")
+
+	-- ONLY A COMBO-ONLY TRAY MOVES. Anything else is the player's own.
+	beResource("PALADIN", { [PT.HolyPower] = { cur = 2, max = 3 } })
+	check(RSm:HostUnit() == "player" and RSm.tray:GetParent() == UFm.player,
+		"a tray that isn't combo points stays under your frame whatever the setting")
+
+	-- A CHANGE MID-FIGHT waits for the fight to end: the capsules are secure.
+	beResource("ROGUE", { [PT.ComboPoints] = { cur = 0, max = 5 } })
+	cfg.comboAt = "player"
+	RSm:OnConfigChanged()
+	_G.__inCombat = true
+	cfg.comboAt = "target"
+	RSm:OnConfigChanged()
+	check(RSm.tray:GetParent() == UFm.player, "changed in a fight, the tray stays put")
+	_G.__inCombat = false
+	fire("PLAYER_REGEN_ENABLED")
+	check(RSm.tray:GetParent() == UFm.target, "and moves when the fight ends")
+
+	cfg.comboAt = "player"
+	RSm:OnConfigChanged()
+	check(RSm.tray:GetParent() == UFm.player and debuffY("targetDebuffs") == tY,
+		"switched back to your frame: the tray moves under your frame, and the"
+		.. " target's debuffs sit directly under the target frame again")
+end
+
 print("== class resources: when it is on screen ==")
 do
 	beResource("PALADIN", { [PT.HolyPower] = { cur = 1, max = 3 } })
