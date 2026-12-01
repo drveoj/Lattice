@@ -1655,24 +1655,31 @@ local function Banish(frameName)
 	-- still offer them (see A:QuietEditModeOutlines).
 	A.banished[f] = true
 
-	-- Out of combat only (HideBlizzard defers), so none of these is refused.
+	-- NO Hide AND NO HideBase. On WoW Forever these are Edit Mode systems:
+	-- Hide runs Edit Mode's override, which re-lays the bars under our taint
+	-- and taints opening and closing Edit Mode (#22), and HideBase reaches the
+	-- protected SetShownBase, which is then blocked at the next combat change
+	-- (EUI_ActionBars_Disposal.lua:42-50). A hidden parent is enough, as
+	-- EllesmereUI does (EUI_ActionBars_Secure.lua:243-254). A kept-parent frame
+	-- is out of sight because its parent is parked here too.
+	-- Out of combat only (HideBlizzard defers).
 	f:UnregisterAllEvents()
-	A.HideFrame(f)
-	if not KEEP_PARENT[frameName] then f:SetParent(GetHider()) end
-
-	-- Belt and braces. Blizzard's bar code re-shows these from handlers we can't
-	-- unregister (they fire on a parent, or run out of UIParent_ManageFramePositions),
-	-- so catch the show and put it back. Out of combat only: Hide() on a
-	-- protected frame mid-fight is itself protected.
-	if not f.__aetherHooked and f.HookScript then
-		f.__aetherHooked = true
-		f:HookScript("OnShow", function(self)
-			if not InCombatLockdown() and not A.lent[self] then A.HideFrame(self) end
-		end)
+	if not KEEP_PARENT[frameName] then
+		f:SetParent(GetHider())
+		-- Blizzard re-parents or re-shows some of these from handlers we can't
+		-- unregister; put the parent back rather than hiding it.
+		if not f.__aetherHooked and f.HookScript then
+			f.__aetherHooked = true
+			f:HookScript("OnShow", function(self)
+				if not InCombatLockdown() and not A.lent[self]
+					and self:GetParent() ~= GetHider() then
+					self:SetParent(GetHider())
+				end
+			end)
+		end
 	end
 
-	local shown = f.IsShown and f:IsShown()
-	if shown then return "STILL SHOWN" end
+	if f.IsVisible and f:IsVisible() then return "STILL SHOWN" end
 	-- Say which of the two it got. A report that calls both "hidden" hides the
 	-- one fact a future reader of this list would need.
 	return KEEP_PARENT[frameName] and "hidden (parent kept)" or "hidden"

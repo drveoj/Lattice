@@ -7939,6 +7939,23 @@ for _, n in ipairs({ "MainActionBar", "MainMenuBar", "MultiBarBottomLeft",
 	"MinimapCluster" }) do
 	if type(_G[n]) == "table" and _G[n].Hide then _G.__editModeSystem(_G[n]) end
 end
+-- The bars must not take HideBase either: it reaches the protected
+-- SetShownBase and is blocked at the next combat change
+-- (EUI_ActionBars_Disposal.lua:42-50). Only a hidden parent is safe.
+_G.__barHideBase = 0
+for _, n in ipairs({ "MainActionBar", "MainMenuBar", "MultiBarBottomLeft",
+	"MultiBarBottomRight", "MultiBarLeft", "MultiBarRight", "MultiBar5", "MultiBar6",
+	"MultiBar7", "StanceBar", "PetActionBar", "MicroMenuContainer", "BagsBar",
+	"MainStatusTrackingBarContainer" }) do
+	local f = _G[n]
+	if type(f) == "table" and f.HideBase then
+		local base = f.HideBase
+		f.HideBase = function(self, ...)
+			_G.__barHideBase = _G.__barHideBase + 1
+			return base(self, ...)
+		end
+	end
+end
 
 print("== loading addon files ==")
 
@@ -14552,8 +14569,8 @@ check(_G.MainMenuBar:GetParent() ~= UIParent, "banished frames are reparented of
 check(_G.MainStatusTrackingBarContainer:GetParent() == _G.StatusTrackingBarManager,
 	"the status tracking container keeps its real parent - Blizzard calls"
 	.. " CheckForLayoutChange on it, so a plain hider frame breaks the client")
-check(not _G.MainStatusTrackingBarContainer:IsShown(),
-	"and is still hidden, which is all we actually wanted from it")
+check(not _G.MainStatusTrackingBarContainer:IsVisible(),
+	"and is out of sight under its parked parent, which is all we wanted from it")
 check(AB.hideReport.MainStatusTrackingBarContainer == "hidden (parent kept)",
 	"and the report says which of the two it got, rather than calling both hidden")
 do
@@ -24821,7 +24838,7 @@ do
 	-- Blizzard's own frames are left exactly where the action bar sweep put
 	-- them. Adopting them would start a three-way argument over ownership with
 	-- ActionBars and QuestLog; building nine of our own costs a table.
-	check(_G.CharacterMicroButton == nil or not _G.CharacterMicroButton:IsShown(),
+	check(_G.CharacterMicroButton == nil or not _G.CharacterMicroButton:IsVisible(),
 		"Blizzard's micro buttons stay hidden - these are ours, so nothing has"
 		.. " to negotiate who owns theirs")
 
@@ -41624,6 +41641,9 @@ check(_G.__editModeHides == 0,
 	"no module, enabled or disabled through the whole run, hid a Blizzard frame"
 	.. " through Edit Mode's override (" .. _G.__editModeHides .. " calls)"
 	.. (_G.__editModeHideWhere and ("\n" .. _G.__editModeHideWhere) or ""))
+check(_G.__barHideBase == 0,
+	"and none of Blizzard's bars was hidden with HideBase either, which is blocked"
+	.. " at the next combat change (" .. _G.__barHideBase .. " calls)")
 
 print("== nothing was swallowed ==")
 do
