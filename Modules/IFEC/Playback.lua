@@ -562,7 +562,9 @@ end
 --
 --  On landing this must be immediate and without a fade: audio still going
 --  after the player has control back is the worst failure this feature has.
-function Playback:Stop(explicit)
+--  `silent` skips the listeners: on logout AceDB has already stripped the
+--  profile's defaults, so the UI can't be redrawn.
+function Playback:Stop(explicit, silent)
 	cancelTimer()
 	stopHandle()
 
@@ -577,7 +579,7 @@ function Playback:Stop(explicit)
 	self.state = "stopped"
 
 	giveChannelBack()
-	announce("stopped")
+	if not silent then announce("stopped") end
 	return true
 end
 
@@ -698,4 +700,4 @@ A:RegisterEvent(Playback, "PLAYER_ENTERING_WORLD", function() Playback:Recover()
 -- out and quitting, and it runs before the saved variables are written - so
 -- this both silences the handle and gets the player's place in the track, and
 -- their sound settings, written down on the way past.
-A:RegisterEvent(Playback, "PLAYER_LOGOUT", function() Playback:Stop() end)
+A:RegisterEvent(Playback, "PLAYER_LOGOUT", function() Playback:Stop(nil, true) end)

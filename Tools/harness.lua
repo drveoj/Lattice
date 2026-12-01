@@ -35775,7 +35775,15 @@ section("ifec: playing a programme across a flight", function()
 	_G.__cvars.Sound_EnableMusic = "1"
 	P:Start({ c2[2] })
 	check(_G.__soundsPlaying() == 1, "something is playing when the reload comes")
+	-- AceDB strips the profile's defaults on logout before we stop, so the
+	-- listeners (the node reads profile.world) must not be told.
+	local heard
+	P:AddListener(function(ev) if ev == "stopped" then heard = true end end)
+	local world = A.db.profile.world
+	A.db.profile.world = nil
 	fire("PLAYER_LOGOUT")
+	A.db.profile.world = world
+	check(not heard, "logging out stops without telling the UI, whose settings are already put away")
 	check(_G.__soundsPlaying() == 0,
 		"logging out or reloading silences it (" .. _G.__soundsPlaying() .. " left)")
 	check(_G.__cvars.Sound_EnableMusic == "1",
