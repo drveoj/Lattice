@@ -3396,6 +3396,23 @@ end
 function MainStatusTrackingBarContainer:GetStatusTrackingManager()
 	return self:GetParent()
 end
+--- EDIT MODE'S HIDE OVERRIDE (EditModeSystemTemplates.lua:157-163). Called
+--  from addon code it breaks snaps and re-lays the bars under the addon's
+--  taint, and opening and closing Edit Mode then ran tainted: ClearTarget
+--  blocked and secret compares (Joe's taint.log, 2026-12-01). HideBase is the
+--  widget's own Hide. Every call to the override is counted.
+_G.__editModeHides = 0
+function _G.__editModeSystem(f)
+	if not f or f.HideBase then return end
+	f.HideBase = f.Hide
+	function f:Hide(...)
+		_G.__editModeHides = _G.__editModeHides + 1
+		_G.__editModeHideWhere = _G.__editModeHideWhere or
+			((self:GetName() or "?") .. "\n" .. debug.traceback("", 2))
+		return self.HideBase(self, ...)
+	end
+end
+_G.__editModeSystem(MainStatusTrackingBarContainer)
 --- A FRAME THE CLIENT HAS PUT OUT OF REACH, and its whole subtree with it.
 --
 --  SetForbidden is real and this game uses it on ordinary windows, not only on
@@ -7911,6 +7928,17 @@ function GetSpellInfo(id)
 end
 
 function GetGuildInfo(u) local d = units[u]; return d and d.guild end
+
+-- Every mocked frame that is an Edit Mode system on WoW Forever gets the
+-- counted Hide override (see __editModeSystem).
+for _, n in ipairs({ "MainActionBar", "MainMenuBar", "MultiBarBottomLeft",
+	"MultiBarBottomRight", "MultiBarLeft", "MultiBarRight", "MultiBar5", "MultiBar6",
+	"MultiBar7", "StanceBar", "PetActionBar", "MicroMenuContainer", "BagsBar",
+	"BuffFrame", "DebuffFrame", "PlayerFrame", "TargetFrame", "FocusFrame",
+	"PetFrame", "PlayerCastingBarFrame", "CastingBarFrame", "ObjectiveTrackerFrame",
+	"MinimapCluster" }) do
+	if type(_G[n]) == "table" and _G[n].Hide then _G.__editModeSystem(_G[n]) end
+end
 
 print("== loading addon files ==")
 
@@ -14536,6 +14564,10 @@ do
 		.. (ok and "" or (" -- " .. tostring(err))))
 end
 
+check(_G.__editModeHides == 0,
+	"hiding Blizzard's frames never runs Edit Mode's Hide override, which writes"
+	.. " Edit Mode's state under our taint (" .. _G.__editModeHides .. " calls)")
+
 SlashCmdList["AETHERUI"]("diag")   -- must not error with a live report
 
 check(bar.buttons[1].icon:GetTexture() == 130001, "action icon painted")
@@ -16875,7 +16907,10 @@ section("quest tracker: Blizzard's own is hidden, and given back", function()
 	if _G.QuestWatch_Update then
 		check(_G.__questWatchUpdated > 0, "and on Era asks it to lay itself out again")
 	end
+	-- Blizzard hiding its own tracker, so not counted as ours.
+	local hides, where = _G.__editModeHides, _G.__editModeHideWhere
 	blz:Hide()
+	_G.__editModeHides, _G.__editModeHideWhere = hides, where
 	blz:Show()
 	check(blz:IsShown(), "and the hook no longer hides it - a hook cannot be taken off")
 	cfg.hideBlizzard = true
@@ -16884,7 +16919,9 @@ section("quest tracker: Blizzard's own is hidden, and given back", function()
 	-- Our tracker off gives it back too.
 	A:SetModuleEnabled("questtracker", false)
 	check(blz:IsShown(), "switching our tracker off gives Blizzard's back")
+	hides, where = _G.__editModeHides, _G.__editModeHideWhere
 	blz:Hide()
+	_G.__editModeHides, _G.__editModeHideWhere = hides, where
 	blz:Show()
 	check(blz:IsShown(), "and lets it stay")
 	A:SetModuleEnabled("questtracker", true)
@@ -41581,6 +41618,12 @@ end
 -- ---------------------------------------------------------------------------
 -- anything the addon swallowed and nobody looked at
 -- ---------------------------------------------------------------------------
+
+print("== Edit Mode's overrides, end of run ==")
+check(_G.__editModeHides == 0,
+	"no module, enabled or disabled through the whole run, hid a Blizzard frame"
+	.. " through Edit Mode's override (" .. _G.__editModeHides .. " calls)"
+	.. (_G.__editModeHideWhere and ("\n" .. _G.__editModeHideWhere) or ""))
 
 print("== nothing was swallowed ==")
 do

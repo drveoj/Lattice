@@ -602,6 +602,18 @@ end
 
 local hider
 
+--- Hide one of Blizzard's frames without running Edit Mode's Hide override.
+--
+--  On WoW Forever an Edit Mode system's Hide breaks snaps and the action bars'
+--  re-lays the bottom bars, so called from us it writes Edit Mode's state
+--  under our taint; opening and closing Edit Mode then read it back and run
+--  tainted (ClearTarget blocked, secret compares). HideBase is the widget's
+--  own Hide. EllesmereUI does the same (EllesmereUI_SharedHelpers.lua:178).
+function A.HideFrame(f)
+	local hide = f.HideBase or f.Hide
+	hide(f)
+end
+
 --- A frame the client can show all it likes, off screen and off events.
 --
 --  NOT :Hide() ALONE. Blizzard's own code calls Show() on these from a
@@ -630,7 +642,7 @@ function A:Banish(frame, park)
 		if home ~= hider then A.homes[frame] = home end
 	else
 		frame:UnregisterAllEvents()
-		frame:Hide()
+		A.HideFrame(frame)
 	end
 	frame:SetParent(hider)
 	return true

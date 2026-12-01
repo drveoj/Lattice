@@ -358,7 +358,7 @@ local function HideTracker(f)
 		QT._hideAfterFight = true
 		return
 	end
-	f:Hide()
+	A.HideFrame(f)
 end
 
 function QT:HideBlizzard()

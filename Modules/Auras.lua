@@ -877,11 +877,11 @@ function Aur:HideBlizzard()
 			self.hideReport[name] = "forbidden"
 		else
 			f:UnregisterAllEvents()
-			f:Hide()
+			A.HideFrame(f)
 			if not f.__aetherHooked then
 				f.__aetherHooked = true
 				f:HookScript("OnShow", function(self)
-					if not InCombatLockdown() then self:Hide() end
+					if not InCombatLockdown() then A.HideFrame(self) end
 				end)
 			end
 			self.hideReport[name] = (f.IsShown and f:IsShown()) and "STILL SHOWN" or "hidden"

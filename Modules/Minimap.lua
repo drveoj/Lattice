@@ -144,7 +144,7 @@ local function BanishObject(f, key, report)
 	end
 
 	if f.UnregisterAllEvents then f:UnregisterAllEvents() end
-	if f.Hide then f:Hide() end
+	if f.Hide then A.HideFrame(f) end
 	if f.SetAlpha then f:SetAlpha(0) end
 	if f.SetParent then f:SetParent(GetHider()) end
 

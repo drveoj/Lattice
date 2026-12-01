@@ -1657,7 +1657,7 @@ local function Banish(frameName)
 
 	-- Out of combat only (HideBlizzard defers), so none of these is refused.
 	f:UnregisterAllEvents()
-	f:Hide()
+	A.HideFrame(f)
 	if not KEEP_PARENT[frameName] then f:SetParent(GetHider()) end
 
 	-- Belt and braces. Blizzard's bar code re-shows these from handlers we can't
@@ -1667,7 +1667,7 @@ local function Banish(frameName)
 	if not f.__aetherHooked and f.HookScript then
 		f.__aetherHooked = true
 		f:HookScript("OnShow", function(self)
-			if not InCombatLockdown() and not A.lent[self] then self:Hide() end
+			if not InCombatLockdown() and not A.lent[self] then A.HideFrame(self) end
 		end)
 	end
 
