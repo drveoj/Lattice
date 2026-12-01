@@ -1057,6 +1057,14 @@ function RS:UpdateVisibility()
 	local mode = cfg().display or "on"
 	if mode == "off" then Vanish(tray) return end
 
+	-- Under the target, the tray only shows on something we can attack: a
+	-- friendly target can't hold combo points unless it's duelling us or
+	-- mind-controlled, and both of those make it attackable.
+	if self:HostUnit() == "target" and not UnitCanAttack("player", "target") then
+		Vanish(tray)
+		return
+	end
+
 	local combat = _G.InCombatLockdown and InCombatLockdown() or false
 	local target = UnitExists and UnitExists("target") or false
 
@@ -1123,6 +1131,11 @@ function RS:OnEnable()
 	-- Which ROW is live can change: a respec, a druid entering or leaving Cat
 	-- Form. Which rows are POSSIBLE - the room the debuffs leave - changes only
 	-- with level, spec and settings.
+	-- A target turning hostile (duel start, mind control) or back again.
+	A:RegisterEvent(self, "UNIT_FACTION", function(_, _, unit)
+		if unit == "target" then RS:UpdateVisibility() end
+	end)
+
 	A:RegisterEvent(self, "UPDATE_SHAPESHIFT_FORM", function() RS:Touch() RS:Refresh() end)
 	for _, ev in ipairs({ "PLAYER_TALENT_UPDATE", "PLAYER_SPECIALIZATION_CHANGED",
 		"PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP" }) do

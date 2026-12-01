@@ -16785,6 +16785,25 @@ do
 	fire("PLAYER_REGEN_ENABLED")
 	check(RSm.tray:GetParent() == UFm.target, "and moves when the fight ends")
 
+	-- FRIENDLY TARGETS get no tray: they can't hold combo points.
+	local tgt = _G.__units.target
+	local wasExists, wasCan = tgt.exists, tgt.canAttack
+	tgt.exists, tgt.canAttack = true, false
+	RSm:UpdateVisibility()
+	check(not RSm.tray:IsShown(), "no tray under a friendly target")
+	tgt.canAttack = true
+	fire("UNIT_FACTION", "target")
+	check(RSm.tray:IsShown(),
+		"the tray shows when that target becomes attackable, as in a duel or mind control")
+	cfg.comboAt = "player"
+	RSm:OnConfigChanged()
+	tgt.canAttack = false
+	RSm:UpdateVisibility()
+	check(RSm.tray:IsShown(), "under your own frame, a friendly target still shows the tray")
+	tgt.exists, tgt.canAttack = wasExists, wasCan
+	cfg.comboAt = "target"
+	RSm:OnConfigChanged()
+
 	cfg.comboAt = "player"
 	RSm:OnConfigChanged()
 	check(RSm.tray:GetParent() == UFm.player and debuffY("targetDebuffs") == tY,
