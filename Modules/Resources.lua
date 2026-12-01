@@ -76,11 +76,11 @@
 
 	WHERE THE CLIENTS DIFFER
 	------------------------
-	  * COMBO POINTS are the TARGET'S on Era (and on Mists): read with
+	  * COMBO POINTS are the TARGET'S on both clients: read with
 	    GetComboPoints("player", "target"), gone - not stale - when the target
-	    is. On WoW Forever they are the PLAYER'S own power, as on the modern
-	    client it is built on, and read with UnitPower. To be confirmed in game
-	    on a Forever rogue.
+	    is. Forever's own bar does the same and also listens for
+	    COMBO_TARGET_CHANGED, which fires when points move to a new target and
+	    no power event does (#23).
 	  * A DRUID'S COMBO POINTS are a Cat Form thing. The row is shown in Cat
 	    Form only, asked of the form rather than of the maximum, which neither
 	    client was ever seen to drop to zero outside it.
@@ -181,9 +181,9 @@ local function Spec()
 	return Plain(S.GetSpecialization())
 end
 
---- Combo points: the target's on Era, the player's own on WoW Forever.
+--- Combo points: the target's, on both clients. Forever's own bar reads them
+--  the same way (Camelot/TargetBoundComboPointBar.lua:24, ComboFrame.lua:101).
 local function ComboPoints()
-	if A.isCamelot then return Power("ComboPoints") end
 	if not _G.GetComboPoints then return 0 end
 	return Plain(_G.GetComboPoints("player", "target")) or 0
 end
@@ -1081,11 +1081,13 @@ function RS:OnEnable()
 		A:RegisterEvent(self, ev, function() RS:Touch() RS:Refresh() end)
 	end
 
-	-- Combo points live on the target on Era, so changing target changes them
-	-- - and the same event turns the tray on under the visibility rule.
-	A:RegisterEvent(self, "PLAYER_TARGET_CHANGED", function()
-		RS:Touch() RS:Refresh()
-	end)
+	-- Combo points live on the target, so changing target changes them - and
+	-- the same event turns the tray on under the visibility rule. Points moved
+	-- to a new target keep their count, so no power event fires for that
+	-- (TargetBoundComboPointBar.lua:7); skipped where the client lacks it.
+	for _, ev in ipairs({ "PLAYER_TARGET_CHANGED", "COMBO_TARGET_CHANGED" }) do
+		A:RegisterEvent(self, ev, function() RS:Touch() RS:Refresh() end)
+	end
 
 	-- Which ROW is live can change: a respec, a druid entering or leaving Cat
 	-- Form. Which rows are POSSIBLE - the room the debuffs leave - changes only

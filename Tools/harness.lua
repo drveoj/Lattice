@@ -5940,13 +5940,12 @@ function UnitPowerMax(u, powerType, unmodified)
 end
 function UnitPowerType(u) local d = units[u]; return d and d.powerType or 0, d and d.powerToken or "MANA" end
 
--- COMBO POINTS: the TARGET'S on Era, gone with it; the player's own power on
--- WoW Forever, as on the modern client it is built on - where GetComboPoints
--- is not where a tray should be reading, and this answers zero to prove the
--- tray does not.
+-- COMBO POINTS: the TARGET'S on both clients, gone with it. Forever's own bar
+-- reads GetComboPoints("player", "target") too (TargetBoundComboPointBar.lua:24).
+-- An earlier mock answered zero here on camelot and so proved the wrong thing
+-- (#23); the player's power slot is now the one that must not be read.
 _G.__comboPoints = 0
 function GetComboPoints(unit, target)
-	if _G.__flavour == "camelot" then return 0 end
 	if not units[target or ""] or not units[target].exists then return 0 end
 	return _G.__comboPoints
 end
@@ -16542,39 +16541,42 @@ do
 	local wasTarget = _G.__units.target.exists
 	_G.__units.target.exists = true
 
-	if camelot then
-		-- WOW FOREVER: the player's own power, as on the modern client. The
-		-- mock's GetComboPoints answers zero here, so a tray still reading the
-		-- target would light nothing.
-		beResource("ROGUE", { [PT.ComboPoints] = { cur = 3, max = 5 } })
-		check(rowKeys() == "combo", "a rogue's row is combo points")
-		check(shownPips() == 5 and litPips() == 3,
-			"five sockets and three lit, read from the player's own power ("
-			.. litPips() .. ")")
+	-- THE TARGET'S, ON BOTH CLIENTS (#23). The player's power slot holds a
+	-- different count, so a tray reading it lights the wrong number.
+	beResource("ROGUE", { [PT.ComboPoints] = { cur = 1, max = 5 } })
+	check(rowKeys() == "combo", "a rogue's row is combo points")
+	_G.__comboPoints = 3
+	RSm:Refresh()
+	check(shownPips() == 5 and litPips() == 3,
+		"five sockets and three lit, read from GetComboPoints - the target's,"
+		.. " not the player's power (" .. litPips() .. ")")
 
-		-- A SECRET READING draws empty sockets rather than erroring.
-		_G.__units.player.secondary[PT.ComboPoints].cur = _G.__SecretStandIn()
-		A.lastFailure = nil
+	-- POINTS MOVED TO ANOTHER TARGET keep their count, so no power event
+	-- fires; Forever says so with COMBO_TARGET_CHANGED.
+	_G.__comboPoints = 2
+	fire("COMBO_TARGET_CHANGED")
+	check(litPips() == 2,
+		"COMBO_TARGET_CHANGED redraws the row with the new target's points ("
+		.. litPips() .. ")")
+	_G.__comboPoints = 4
+	fire("PLAYER_TARGET_CHANGED")
+	check(litPips() == 4, "and so does changing target (" .. litPips() .. ")")
+
+	-- A SECRET READING (Forever only) draws empty sockets rather than erroring.
+	if camelot then
+		_G.__comboPoints = _G.__SecretStandIn()
 		local ok = pcall(RSm.Refresh, RSm)
 		check(ok and litPips() == 0 and shownPips() == 5,
 			"a hidden (secret) count draws the sockets empty and does not throw")
-		_G.__units.player.secondary[PT.ComboPoints].cur = 0
-	else
-		-- CLASSIC ERA: the TARGET'S, gone with it.
-		beResource("ROGUE", { [PT.ComboPoints] = { cur = 0, max = 5 } })
-		check(rowKeys() == "combo", "a rogue's row is combo points")
-		_G.__comboPoints = 3
-		RSm:Refresh()
-		check(shownPips() == 5 and litPips() == 3,
-			"five sockets and three lit, read from GetComboPoints - the target's ("
-			.. litPips() .. ")")
-		_G.__units.target.exists = false
-		RSm:Refresh()
-		check(shownPips() == 5 and litPips() == 0,
-			"losing the target empties the row and KEEPS the sockets - the points"
-			.. " are gone rather than stale (" .. litPips() .. ")")
-		_G.__comboPoints = 0
 	end
+	_G.__comboPoints = 3
+
+	_G.__units.target.exists = false
+	RSm:Refresh()
+	check(shownPips() == 5 and litPips() == 0,
+		"losing the target empties the row and KEEPS the sockets - the points"
+		.. " are gone rather than stale (" .. litPips() .. ")")
+	_G.__comboPoints = 0
 
 	-- A DRUID'S ARE A CAT FORM THING, asked of the form.
 	beResource("DRUID", { [PT.ComboPoints] = { cur = 0, max = 5 } }, nil, nil)
