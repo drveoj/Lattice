@@ -1,5 +1,18 @@
 # Lattice
 
+## 2.5.0 - 2026-12-02
+
+- New: combo points can sit under the target's frame instead of yours (Settings > Class resources: Combo points). They only show on targets you can attack.
+- New: target markers in a strip next to Party on the Toolbox during fights. You can turn it off under Settings > Toolbox: Target markers in fights.
+- Fixed: target markers in the party panel didn't work.
+- Fixed: bind mode bound the wrong button and could lose your keybinds. It now binds the button under the cursor, replaces the old key, and closes when a fight starts.
+- Fixed (WoW Forever): combo points were wrong after switching targets.
+- Fixed (WoW Forever): errors and stuck previews after closing Edit Mode.
+- Fixed (WoW Forever): chat lines lost in dungeons, and errors in chat at the start of a boss fight.
+- Fixed (WoW Forever): Make room's delete was blocked in a fight. It now asks again once the fight ends.
+- Fixed (WoW Forever): errors from idle fade in dungeons.
+- Fixed: an error from the flight console when logging out.
+
 ## 2.4.1 - 2026-11-25
 
 - New: Make room. When your bags are full, one press (bin button on the bags, or a key binding) deletes your cheapest safe item, or sells it at a merchant. Settings are under Conveniences.
