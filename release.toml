@@ -1,4 +1,4 @@
-# Release settings for addon-release (drveoj/addon-release, private).
+# Release settings for addon-release (drveoj/addon-release).
 # `addon-release sync` writes .github/workflows/release.yml from this.
 
 name = "Lattice"
@@ -31,7 +31,6 @@ packager_args = "-l"
 
 # Joe's wording. Public text: change it with him.
 [discord]
-webhook_env = "DISCORD_WEBHOOK"
 heading = "**{name} {version} - {date} is out**"
 footer = [
     "CurseForge, Wago and WoWInterface can take a while to approve and publish a new version. If you can't wait, grab it from GitHub: <https://github.com/drveoj/Lattice/releases/tag/v{version}>",
