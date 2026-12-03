@@ -20,7 +20,7 @@ package-as: Lattice
 # are working notes for whoever opens the file next; a release page wants the
 # line the player reads on the What's new card.
 #
-# CHANGELOG.md is GENERATED from Core/Changelog.lua by Tools/bump.py, so it is
+# CHANGELOG.md is GENERATED from Core/Changelog.lua by `addon-release bump`, so it is
 # not a third place to keep a version in step - it is a rendering of the one
 # place that already holds it.
 manual-changelog:
@@ -32,12 +32,13 @@ ignore:
     - docs
     - .claude
     - .github
+    - release.toml
     # A GUARD, not a description. Media/Screenshots is gone - the web-sized
     # copies under docs/screenshots are the only ones kept - but the line stays,
     # because the failure it prevents was silent and expensive.
     #
     # Anything git ignores is invisible to the packager, which builds from a
-    # checkout. Tools/package.py builds from the WORKING TREE, where an ignored
+    # checkout. `addon-release package` builds from the WORKING TREE, where an ignored
     # folder is sitting right there, so it shipped thirty-eight megabytes of
     # full-size PNG inside the addon and nothing said a word. Ignored-but-present
     # has to be named HERE as well, or the two builders disagree about what a

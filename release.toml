@@ -1,0 +1,40 @@
+# Release settings for addon-release (drveoj/addon-release, private).
+# `addon-release sync` writes .github/workflows/release.yml from this.
+
+name = "Lattice"
+toc = "Lattice.toc"
+markdown = "CHANGELOG.md"
+
+# The What's new card and the Notes page read this file in game. The harness
+# fails if its newest entry doesn't match the .toc.
+[lua_notes]
+file = "Core/Changelog.lua"
+anchor = "A.CHANGELOG = {"
+
+[check]
+commands = ["luajit Tools/harness.lua", "luajit Tools/harness.lua camelot"]
+pass_text = "ALL CHECKS PASSED"
+timeout = 900
+
+[github]
+repo = "drveoj/Lattice"
+account = "drveoj"
+branch = "main"
+
+[workflow]
+file = "release.yml"
+# -l skips @localization@ replacement. That calls CurseForge's legacy
+# localization API, which wants the legacy project token rather than
+# CF_API_KEY, and fails the build. There are no translations yet, so nothing
+# is lost; take the flag off when there are.
+packager_args = "-l"
+
+# Joe's wording. Public text: change it with him.
+[discord]
+webhook_env = "DISCORD_WEBHOOK"
+heading = "**{name} {version} - {date} is out**"
+footer = [
+    "CurseForge, Wago and WoWInterface can take a while to approve and publish a new version. If you can't wait, grab it from GitHub: <https://github.com/drveoj/Lattice/releases/tag/v{version}>",
+    "",
+    "Found a bug? Type /lattice errors in game, copy what it shows and post it in <#1539206693756604466>.",
+]

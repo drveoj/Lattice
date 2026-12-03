@@ -23,8 +23,9 @@
 	  minor   accumulated fixes and small enhancements
 	  build   hotfixes between the two
 
-	Use Tools/bump.py rather than editing by hand - it writes the .toc and this
-	file together, which is the whole point of them being one step.
+	Use `addon-release bump` (see release.toml) rather than editing by hand - it
+	writes the .toc and this file together, which is the whole point of them
+	being one step.
 
 	Style: each line is a sentence, present tense, about what the PLAYER can now
 	do or now sees. Not "refactored LayoutContent" - that is what the commit
