@@ -77,6 +77,7 @@ Core\OptionsWindow.lua
 
 Modules\UnitFrames.lua
 Modules\Resources.lua
+Modules\Swing.lua
 Modules\ActionBars.lua
 Modules\Auras.lua
 Modules\QuestTracker.lua

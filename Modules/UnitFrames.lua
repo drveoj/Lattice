@@ -416,6 +416,30 @@ local function FaceLane(f, fromRight)
 	second:SetPoint(v .. origin, first, v .. lead, toward, 0)
 end
 
+--- THE CAP: a disc the lane's height, centred on the fill's leading edge, so
+--  the tip is a half-round and travels with the fill - the client's included,
+--  when a duration object animates it. Not a mask on the fill: a mask is a
+--  stretched texture, and its ends would change shape as the lane grew.
+--  The caller places it (FaceLane). Shared with the swing timer.
+function UF.LaneCap(bar, h, sub)
+	local t = bar:CreateTexture(nil, "ARTWORK", nil, sub)
+	t:SetTexture(Media.texture.bar)
+	t:SetSize(h, h)
+	W.AddMask(t, bar, Media.texture.circleMask, t)
+	return t
+end
+
+--- The glow over a lane's fill, on `host`. Shared with the swing timer.
+function UF.LaneGlow(host, bar)
+	local fill = bar:GetStatusBarTexture()
+	local glow = host:CreateTexture(nil, "OVERLAY")
+	glow:SetTexture(Media.texture.barGlow)
+	glow:SetBlendMode("ADD")
+	glow:SetPoint("TOPLEFT", fill, "TOPLEFT")
+	glow:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT")
+	return glow
+end
+
 --- One lane. `f.unit`, `f.state`, `f.bar`, `f.spellName` and `f.time` are the
 --  names the cast events and the rest of the module already use.
 local function BuildLane(spine, unit)
@@ -438,26 +462,8 @@ local function BuildLane(spine, unit)
 	f.bar = bar
 	local fill = bar:GetStatusBarTexture()
 
-	-- THE CAP: a disc the lane's height, centred on the fill's leading edge, so
-	-- the tip is a half-round and travels with the fill - the client's included,
-	-- when a duration object animates it. Not a mask on the fill: a mask is a
-	-- stretched texture, and its ends would change shape as the lane grew.
-	-- Placed by FaceLane.
-	local function Cap(sub)
-		local t = bar:CreateTexture(nil, "ARTWORK", nil, sub)
-		t:SetTexture(Media.texture.bar)
-		t:SetSize(LANE_H, LANE_H)
-		W.AddMask(t, bar, Media.texture.circleMask, t)
-		return t
-	end
-	f.cap = Cap(0)
-
-	local glow = f:CreateTexture(nil, "OVERLAY")
-	glow:SetTexture(Media.texture.barGlow)
-	glow:SetBlendMode("ADD")
-	glow:SetPoint("TOPLEFT", fill, "TOPLEFT")
-	glow:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT")
-	f.glow = glow
+	f.cap = UF.LaneCap(bar, LANE_H, 0)
+	f.glow = UF.LaneGlow(f, bar)
 
 	if not mine then
 		-- Grey over the same span as the gold, for a cast that cannot be
@@ -466,7 +472,7 @@ local function BuildLane(spine, unit)
 		locked:SetTexture(Media.texture.flat)
 		locked:SetAllPoints(fill)
 		f.locked = locked
-		f.lockedCap = Cap(1)
+		f.lockedCap = UF.LaneCap(bar, LANE_H, 1)
 	end
 
 	local flash = f:CreateTexture(nil, "OVERLAY", nil, 2)

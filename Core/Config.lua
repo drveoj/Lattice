@@ -291,6 +291,8 @@ Config.defaults = {
 				-- catches the rest, and the rest is the majority. See
 				-- /aether diag, which counts all three numbers.
 				showTargetCastBar = true,
+				-- WoW Forever only: the swing timer on your hairline (#27).
+				showSwing = true,
 				-- Both are cast LANES on the spine between the two capsules, as
 				-- long as the gap between them - there is no width to set.
 				hideBlizzard  = true,

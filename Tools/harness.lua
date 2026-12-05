@@ -6154,6 +6154,48 @@ if _G.__flavour == "camelot" then
 	function UnitChannelDuration(u) return _G.__castDuration(u, true) end
 end
 
+-- THE SWING TIMER, WoW Forever only (SwingTimerDocumentation.lua). Set
+-- __swingRange to true, false or nil (couldn't check). Blizzard's three bars
+-- are Edit Mode frames that set their own alpha.
+if _G.__flavour == "camelot" then
+	Enum.PlayerSwingType = { MainHand = 0, OffHand = 1, Ranged = 2 }
+	_G.__swingRangeChecks = {}
+	C_SwingTimer = {
+		EnableRangeCheck = function(t, on) _G.__swingRangeChecks[t] = on end,
+		IsTargetWithinSwingRange = function() return _G.__swingRange end,
+	}
+	-- Off, as a player may have left it: Blizzard's bars only run with it on.
+	_G.__cvars.showSwingTimer = "0"
+	-- Blizzard_SwingTimer.lua:306-377, cut down: the bar's own secure code does
+	-- the arithmetic, so a secret length still moves it.
+	local hands = { SwingTimerMainHandFrame = 0, SwingTimerOffHandFrame = 1,
+		SwingTimerRangedFrame = 2 }
+	for n, t in pairs(hands) do
+		local f = CreateFrame("Frame", n, UIParent)
+		f.swingType = t
+		f.StatusBar = CreateFrame("StatusBar", nil, f)
+		f.StatusBar:SetMinMaxValues(0, 1)
+		f.TimeLabel = f.StatusBar:CreateFontString()
+		function f:GetStatusBar() return self.StatusBar end
+		function f:GetTimeLabel() return self.TimeLabel end
+		function f:UpdateSystemSettingOpacity() self:SetAlpha(1) end
+		function f:ResetSwingTimer(duration)
+			self.swingDuration = duration
+			self.StatusBar:SetValue(0)
+			-- The client formats a secret too; the mock can't, so it's passed whole.
+			if type(duration) == "number" then
+				self.TimeLabel:SetFormattedText("%.1f", duration)
+			else
+				self.TimeLabel:SetText(duration)
+			end
+		end
+		function f:ClearSwingTimer()
+			self.swingDuration = nil
+			self.StatusBar:SetValue(0)
+		end
+	end
+end
+
 --- castState is a file-local, and the blocks that drive a cast sit right beside
 --  it. The secret-value section is thousands of lines away and needs the same
 --  handle, so it gets one rather than a second copy of the mock.
@@ -8294,7 +8336,7 @@ local FILES = {
 	"Core/Widgets.lua", "Core/Errors.lua", "Core/Config.lua", "Core/Movers.lua", "Core/Braids.lua", "Core/Layout.lua", "Core/Presets.lua", "Core/Fader.lua",
 	"Core/Trunk.lua", "Core/Mail.lua", "Core/Nav.lua", "Core/Launchers.lua",
 	"Core/Commands.lua", "Core/Options.lua", "Core/OptionsControls.lua", "Core/OptionsWindow.lua",
-	"Modules/UnitFrames.lua", "Modules/Resources.lua", "Modules/PartyFrames.lua",
+	"Modules/UnitFrames.lua", "Modules/Resources.lua", "Modules/Swing.lua", "Modules/PartyFrames.lua",
 	"Modules/RaidFrames.lua", "Modules/GroupTools.lua",
 	"Modules/ActionBars.lua", "Modules/Auras.lua",
 	"Modules/QuestTracker.lua", "Modules/QuestLog.lua", "Modules/Bags.lua", "Modules/Loot.lua",
@@ -16725,6 +16767,123 @@ do
 	A.db.profile.modules.resources.display = was
 	beResource("WARRIOR", nil, nil)
 	check(debuffY() == yNone, "and a class with no tray puts them back under the capsule")
+end
+
+print("== swing timer on the spine (#27) ==")
+do
+	local SWm = A:GetModule("swing")
+	local UFm = A:GetModule("unitframes")
+	if not A.isCamelot then
+		check(SWm.host == nil, "Classic Era has no swing API, so nothing is drawn")
+	else
+		local T = Enum.PlayerSwingType
+		local function run(bar) local fn = bar:GetScript("OnUpdate") if fn then fn(bar) end end
+		check(SWm.host and SWm.host:GetParent() == UFm.spine,
+			"the swing timer is drawn on the spine")
+		check(_G.SwingTimerMainHandFrame:GetAlpha() == 0 and _G.SwingTimerRangedFrame:GetAlpha() == 0,
+			"Blizzard's swing bars are made invisible")
+		_G.SwingTimerMainHandFrame:UpdateSystemSettingOpacity()
+		check(_G.SwingTimerMainHandFrame:GetAlpha() == 0,
+			"and stay invisible when Edit Mode sets their opacity")
+		check(_G.__swingRangeChecks[T.MainHand] and _G.__swingRangeChecks[T.Ranged],
+			"range checks are turned on for melee and ranged")
+
+		fire("PLAYER_SWING", 2.0, T.MainHand)
+		check(SWm.main:IsShown() and SWm.main:GetValue() == 0,
+			"a main hand swing starts the fill empty")
+		check(SWm.main.name:GetText() == "MAIN HAND" and SWm.main.time:GetText() == "2.0"
+			and SWm.main.name:IsShown(),
+			"its label reads MAIN HAND and the full time (" .. tostring(SWm.main.time:GetText()) .. ")")
+		check(not SWm.off.name:IsShown(), "no off hand label without an off hand swing")
+		tick(1.0) run(SWm.main)
+		check(math.abs(SWm.main:GetValue() - 0.5) < 0.01,
+			"halfway through the swing, the fill is half way (" .. SWm.main:GetValue() .. ")")
+		check(SWm.main.time:GetText() == "1.0",
+			"and the countdown says 1.0 (" .. tostring(SWm.main.time:GetText()) .. ")")
+
+		-- YOUR CAST SUPERSEDES THE SWING.
+		UFm.cast:Show()
+		check(not SWm.host:IsShown(), "while you cast, the swing lines and labels hide")
+		UFm.cast:Hide()
+		check(SWm.host:IsShown(), "and come back when the cast ends")
+		tick(1.1) run(SWm.main)
+		check(not SWm.main:IsShown(), "when the swing lands, the fill clears")
+
+		fire("PLAYER_SWING", 1.5, T.OffHand)
+		check(SWm.off:IsShown() and not SWm.main:IsShown(),
+			"an off hand swing uses the thin fill, not the main one")
+		check(SWm.off.name:IsShown() and SWm.off.name:GetText() == "OFF HAND"
+			and not SWm.main.name:IsShown(),
+			"labelled OFF HAND, with no main hand label once that swing is done")
+		check(SWm.off:GetHeight() < SWm.main:GetHeight(), "the off hand fill is thinner")
+		check(select(5, SWm.off:GetPoint(1)) > select(5, SWm.main:GetPoint(1)),
+			"and on its own line above the main hand, so each hand reads separately")
+		check(SWm.main.cap and SWm.main.glow,
+			"the main fill has a cast lane's round tip and glow")
+		tick(2) run(SWm.off)
+
+		check(GetCVar("showSwingTimer") == "0",
+			"Blizzard's swing timer setting is left alone: its callback would run Edit Mode under our taint")
+
+		-- A SECRET LENGTH: the fill copies Blizzard's bar.
+		local before = A.swingSource.secret
+		local mh = _G.SwingTimerMainHandFrame
+		fire("PLAYER_SWING", _G.__SecretStandIn(), T.MainHand)
+		check(A.swingSource.secret == before + 1 and not SWm.main:IsShown(),
+			"a secret swing length isn't timed by us")
+		mh:ResetSwingTimer(_G.__SecretStandIn())
+		check(SWm.main:IsShown() and SWm.main.mirror == mh
+			and SWm.main:GetScript("OnUpdate") == nil,
+			"Blizzard's bar starting that swing starts the fill as a copy of it")
+		mh:GetStatusBar():SetValue(0.3)
+		check(math.abs(SWm.main:GetValue() - 0.3) < 0.01,
+			"the fill follows Blizzard's bar (" .. SWm.main:GetValue() .. ")")
+		mh:GetTimeLabel():SetText("1.2")
+		check(SWm.main.time:GetText() == "1.2",
+			"and the countdown is Blizzard's own, passed on as it is")
+		mh:ClearSwingTimer()
+		check(not SWm.main:IsShown() and SWm.main.mirror == nil,
+			"and clears when Blizzard's bar clears")
+		mh:ResetSwingTimer(2.0)
+		check(not SWm.main:IsShown(),
+			"a plain length on Blizzard's bar isn't copied: our own timing draws it")
+		mh:ClearSwingTimer()
+		_G.SwingTimerOffHandFrame:ResetSwingTimer(_G.__SecretStandIn())
+		check(SWm.off:IsShown() and not SWm.main:IsShown(),
+			"a secret off hand swing copies onto the off hand fill")
+		_G.SwingTimerOffHandFrame:ClearSwingTimer()
+
+		_G.__swingRange = false
+		fire("PLAYER_TARGET_CHANGED")
+		check(SWm.host:GetAlpha() < 1, "out of range, the line dims")
+		_G.__swingRange = nil
+		fire("PLAYER_TARGET_CHANGED")
+		check(SWm.host:GetAlpha() == 1, "when the client can't check range, it doesn't dim")
+		fire("PLAYER_SWING_RANGE_UPDATE", T.MainHand, false, true)
+		check(SWm.host:GetAlpha() < 1, "a range update dims it too")
+		fire("PLAYER_SWING_RANGE_UPDATE", T.MainHand, true, true)
+		check(SWm.host:GetAlpha() == 1, "and back in range, it's full again")
+
+		UFm:FaceSpine(true)
+		fire("PLAYER_SWING", 2.0, T.Ranged)
+		check(SWm.main:GetReverseFill(),
+			"with you on the right, the swing fills from the right, toward the target")
+		check(SWm.main.name:GetText() == "RANGED", "a ranged shot is labelled RANGED")
+		UFm:FaceSpine(false)
+		tick(3) run(SWm.main)
+
+		A.db.profile.modules.unitframes.showSwing = false
+		check(SWm:SetOn(false) and not SWm.host:IsShown()
+			and _G.SwingTimerMainHandFrame:GetAlpha() == 1,
+			"switched off, the line goes and Blizzard's bars come back")
+		check(GetCVar("showSwingTimer") == "0", "and the player's own setting never changed")
+		fire("PLAYER_SWING", 2.0, T.MainHand)
+		check(not SWm.main:IsShown(), "and swings aren't drawn")
+		A.db.profile.modules.unitframes.showSwing = true
+		check(SWm:SetOn(true) and SWm.host:IsShown()
+			and _G.SwingTimerMainHandFrame:GetAlpha() == 0,
+			"switched back on, live, without a reload")
+	end
 end
 
 print("== class resources: combo points under the target (#24) ==")

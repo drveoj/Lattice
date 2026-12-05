@@ -278,6 +278,19 @@ local function diag()
 		say("   casts for others  native %d  ·  library %d  ·  "
 			.. "library ONLY %d", c.native or 0, c.lib or 0, c.only or 0)
 	end
+	-- WoW Forever's swings: timed by us, or secret and copied from Blizzard's
+	-- bar. Secret with fewer copies means Blizzard's bars weren't running.
+	if A.swingSource then
+		say("   swings  timed %d  ·  secret %d  ·  copied %d",
+			A.swingSource.plain, A.swingSource.secret, A.swingSource.mirrored)
+		for _, key in ipairs({ "main", "off" }) do
+			local len, gap = A.swingSource[key .. "Len"], A.swingSource[key .. "Gap"]
+			if len then
+				say("      %s  length %.2f  ·  next swing after %s", key, len,
+					gap and string.format("%.2f", gap) or "-")
+			end
+		end
+	end
 
 	for name, m in A:IterateModules() do
 		say("   %s %s%s", m.enabled and A.Good("on ") or A.Bad("off"), name,

@@ -605,6 +605,13 @@ local function UnitFramesGroup()
 		showTargetCastBar = toggle(L.options.unit_frames.show_target_cast_bar.name,
 			L.options.unit_frames.classic_era_does_report,
 			at("showTargetCastBar")),
+		-- WoW Forever only: Era has no swing API.
+		showSwing = A.isCamelot and toggle(L.options.unit_frames.show_swing.name,
+			L.options.unit_frames.show_swing.desc, at("showSwing"),
+			{ onSet = function(v)
+				local SW = A:GetModule("swing")
+				return SW and SW.SetOn and SW:SetOn(v) or false
+			end, after = "none" }) or nil,
 		castNote = note(L.options.unit_frames.cast_note),
 		reactionTint = toggle(L.options.unit_frames.reaction_tint.name,
 			L.options.unit_frames.target_s_capsule_rim,

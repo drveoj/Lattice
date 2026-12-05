@@ -315,6 +315,10 @@ local SEMANTIC = {
 	laneTarget = C(240, 217, 168),
 	laneLocked = C(220, 214, 250, 0.45),
 	laneFlash  = C(240, 138, 122),
+	-- The swing timer on your hairline (#27): main hand or ranged in the
+	-- spine's lavender at full strength, the off hand white on its own line.
+	laneSwing    = C(205, 188, 255),
+	laneSwingOff = C(255, 255, 255, 0.90),
 
 	-- AURA SQUARES on WoW Forever, the handoff's own values (Auras): a white
 	-- hairline round each square, fainter on the target's buffs and fainter
