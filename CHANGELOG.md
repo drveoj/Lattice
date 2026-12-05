@@ -1,5 +1,12 @@
 # Lattice
 
+## 2.6.0 - 2026-12-05
+
+- New (WoW Forever): Lattice now shows your swing timer on the line between your frame and your target's. The off hand gets its own thinner line. It hides while you cast and replaces Blizzard's swing bars. You can turn it off in the Unit Frames settings.
+- Also turn on Blizzard's swing timer setting (Options > Advanced > Enable Swing Timer). Without it, Lattice misses the odd swing. Lattice can't turn this setting on for you without breaking Edit Mode.
+- Fixed: Cyrillic, Greek, Chinese and Korean names and text showed as squares. Lattice's new font, Mimir Sans, has all of them.
+- New: cast bars fade out when a cast finishes instead of vanishing.
+
 ## 2.5.0 - 2026-12-02
 
 - New: combo points can sit under the target's frame instead of yours (Settings > Class resources: Combo points). They only show on targets you can attack.

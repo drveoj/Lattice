@@ -39,6 +39,16 @@ local ADDON, A = ...
 --  rather than showing yesterday's news as today's.
 A.CHANGELOG = {
 	{
+		version = "2.6.0",
+		date    = "2026-12-05",
+		lines   = {
+			"New (WoW Forever): Lattice now shows your swing timer on the line between your frame and your target's. The off hand gets its own thinner line. It hides while you cast and replaces Blizzard's swing bars. You can turn it off in the Unit Frames settings.",
+			"Also turn on Blizzard's swing timer setting (Options > Advanced > Enable Swing Timer). Without it, Lattice misses the odd swing. Lattice can't turn this setting on for you without breaking Edit Mode.",
+			"Fixed: Cyrillic, Greek, Chinese and Korean names and text showed as squares. Lattice's new font, Mimir Sans, has all of them.",
+			"New: cast bars fade out when a cast finishes instead of vanishing.",
+		},
+	},
+	{
 		version = "2.5.0",
 		date    = "2026-12-02",
 		lines   = {
