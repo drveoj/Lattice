@@ -1,5 +1,11 @@
 # Lattice
 
+## 2.6.1 - 2026-12-05
+
+- Fixed: Edit Mode no longer errors when you drag the chat window. Lattice moves and sizes the chat window itself now: /lattice unlock to move it, the corner to resize it.
+- Fixed: No more blank lines in chat after some system messages.
+- Changed: /aether and /aetherui are gone. Use /lattice.
+
 ## 2.6.0 - 2026-12-05
 
 - New (WoW Forever): Lattice now shows your swing timer on the line between your frame and your target's. The off hand gets its own thinner line. It hides while you cast and replaces Blizzard's swing bars. You can turn it off in the Unit Frames settings.

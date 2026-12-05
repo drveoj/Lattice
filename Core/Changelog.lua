@@ -39,6 +39,15 @@ local ADDON, A = ...
 --  rather than showing yesterday's news as today's.
 A.CHANGELOG = {
 	{
+		version = "2.6.1",
+		date    = "2026-12-05",
+		lines   = {
+			"Fixed: Edit Mode no longer errors when you drag the chat window. Lattice moves and sizes the chat window itself now: /lattice unlock to move it, the corner to resize it.",
+			"Fixed: No more blank lines in chat after some system messages.",
+			"Changed: /aether and /aetherui are gone. Use /lattice.",
+		},
+	},
+	{
 		version = "2.6.0",
 		date    = "2026-12-05",
 		lines   = {
