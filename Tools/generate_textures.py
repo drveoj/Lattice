@@ -30,10 +30,9 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-SS = 4  # supersample factor
+import fonts
 
-FONTS = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Media", "Fonts")
+SS = 4  # supersample factor
 
 
 # --------------------------------------------------------------------------
@@ -1076,7 +1075,7 @@ def chat_badges():
     text = Image.new("L", (W * SS, H * SS), 0)
     dp, dt = ImageDraw.Draw(pill), ImageDraw.Draw(text)
 
-    font = ImageFont.truetype(os.path.join(FONTS, "Outfit-SemiBold.ttf"), 20 * SS)
+    font = ImageFont.truetype(fonts.path("SemiBold"), 20 * SS)
     track = 1.4 * SS   # letter spacing: these are labels, not words to read
 
     for i, word in enumerate(BADGES):

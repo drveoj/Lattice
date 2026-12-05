@@ -19,9 +19,10 @@ import subprocess
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+import fonts
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEX = os.path.join(ROOT, "Media", "Textures")
-FONTS = os.path.join(ROOT, "Media", "Fonts")
 
 
 # --------------------------------------------------------------------------
@@ -197,7 +198,7 @@ SKINS = build_skins()
 
 
 def font(weight, size):
-    return ImageFont.truetype(os.path.join(FONTS, f"Outfit-{weight}.ttf"), size)
+    return ImageFont.truetype(fonts.path(weight), size)
 
 
 def rgb255(c, alpha=None):

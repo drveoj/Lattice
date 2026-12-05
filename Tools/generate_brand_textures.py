@@ -42,11 +42,12 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+import fonts
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 BRAND = os.path.join(ROOT, "docs", "brand")
 OUT = os.path.join(ROOT, "Media", "Textures")
-FONTS = os.path.join(ROOT, "Media", "Fonts")
 
 SS = 4
 
@@ -193,8 +194,8 @@ def junction(cv, cx, cy, size, colour=ACCENT, strands=True, glow=0.0, hero=False
     node(cv, cx, cy, 40 * k, 6 * k, colour, glow=glow * k, glow_alpha=0.8)
 
 
-def font(name, px):
-    return ImageFont.truetype(os.path.join(FONTS, name), max(1, int(round(px * SS))))
+def font(weight, px):
+    return ImageFont.truetype(fonts.path(weight), max(1, int(round(px * SS))))
 
 
 def runs_width(runs):
@@ -256,8 +257,8 @@ def lockup(cv, cx, cy, s, mark, words, tagline, tagline_colour):
     `s` is the board's scale: 1 is the 140 px hero lockup in 4c."""
     mark_size = 140 * s
     gap = 36 * s
-    wm = [(w, font("Outfit-Light.ttf", 44 * s), 6 * s, c) for w, c in words]
-    tg = [(tagline, font("Outfit-Medium.ttf", 12 * s), 5 * s, tagline_colour)] if tagline else []
+    wm = [(w, font("Light", 44 * s), 6 * s, c) for w, c in words]
+    tg = [(tagline, font("Medium", 12 * s), 5 * s, tagline_colour)] if tagline else []
     width = mark_size + gap + max(runs_width(wm), runs_width(tg) if tg else 0)
     left = cx - width / 2.0
     mark(cv, left + mark_size / 2.0, cy, mark_size)
@@ -420,7 +421,7 @@ def logo_texture():
     """
     w, h = 512, 256
     words = [("LATTICE", INK)]
-    probe = runs_width([(t, font("Outfit-Light.ttf", 44), 6, c) for t, c in words])
+    probe = runs_width([(t, font("Light", 44), 6, c) for t, c in words])
     s = (w - 24) / (140 + 36 + probe)
     cv = Canvas(w, h)
     lockup(cv, w / 2.0, h / 2.0, s, lattice_mark, words, None, None)
@@ -438,7 +439,7 @@ def lockup_texture():
     """
     w, h = 1024, 512
     words = [("LATTICE", INK)]
-    probe = runs_width([(t, font("Outfit-Light.ttf", 44), 6, c) for t, c in words])
+    probe = runs_width([(t, font("Light", 44), 6, c) for t, c in words])
     s = (w - 48) / (140 + 36 + probe)
     cv = Canvas(w, h)
     lockup(cv, w / 2.0, h / 2.0, s, lattice_mark, words, TAGLINE, ACCENT)
