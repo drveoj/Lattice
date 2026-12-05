@@ -16808,6 +16808,26 @@ do
 		check(SWm.host:IsShown(), "and come back when the cast ends")
 		tick(1.1) run(SWm.main)
 		check(not SWm.main:IsShown(), "when the swing lands, the fill clears")
+		local ghost = SWm.main.ghost
+		check(ghost:IsShown() and ghost:GetValue() == 1 and ghost:GetAlpha() == 1,
+			"and a full line is left behind to fade, so it doesn't just vanish")
+		fire("PLAYER_SWING", 2.0, T.MainHand)
+		check(SWm.main:IsShown() and SWm.main:GetValue() == 0 and ghost:IsShown()
+			and SWm.main:GetFrameLevel() > ghost:GetFrameLevel(),
+			"the next swing starts empty on top of the fading line")
+		tick(0.1) run(ghost)
+		check(ghost:GetAlpha() < 1 and ghost:GetAlpha() > 0,
+			"the landed line fades (" .. ghost:GetAlpha() .. ")")
+		tick(0.2) run(ghost)
+		check(not ghost:IsShown() and ghost:GetScript("OnUpdate") == nil,
+			"and is gone a quarter second after landing")
+		run(SWm.main)
+		check(math.abs(SWm.main:GetValue() - 0.15) < 0.01,
+			"with the next swing's timing untouched (" .. SWm.main:GetValue() .. ")")
+		tick(2) run(SWm.main) run(ghost)
+		local ghostWas = ghost:IsShown()
+		SWm:SetOn(false) SWm:SetOn(true)
+		check(ghostWas and not ghost:IsShown(), "switching off clears a fading line at once")
 
 		fire("PLAYER_SWING", 1.5, T.OffHand)
 		check(SWm.off:IsShown() and not SWm.main:IsShown(),

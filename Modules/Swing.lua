@@ -35,6 +35,7 @@ local SPINE_OFF = 4   -- your hairline, above the centre line (UnitFrames)
 local OUT_OF_RANGE = 0.4
 local LABEL_GAP = 3   -- the label row above the off hand's line
 local PAIR_GAP = 10   -- between the main hand's label and the off hand's
+local LAND = 0.25     -- seconds a landed swing takes to fade
 
 local L = A.L
 
@@ -104,16 +105,16 @@ local function SetTime(bar, secs)
 	end
 end
 
-local function Tick(bar)
-	local elapsed = GetTime() - bar.start
-	if elapsed >= bar.dur then
-		bar:SetScript("OnUpdate", nil)
-		bar:Hide()
-		SW:Layout()
+--- A landed swing's full line fades out under the next one, so it doesn't
+--  just vanish. Its own frame: the next swing's timing is untouched.
+local function FadeTick(ghost)
+	local t = (GetTime() - ghost.start) / LAND
+	if t >= 1 then
+		ghost:SetScript("OnUpdate", nil)
+		ghost:Hide()
 		return
 	end
-	bar:SetValue(elapsed / bar.dur)
-	SetTime(bar, bar.dur - elapsed)
+	ghost:SetAlpha((1 - t) * (1 - t))
 end
 
 local function Face(bar)
@@ -125,6 +126,28 @@ local function Face(bar)
 		bar.cap:ClearAllPoints()
 		bar.cap:SetPoint("CENTER", bar:GetStatusBarTexture(), fromRight and "LEFT" or "RIGHT", 0, 0)
 	end
+end
+
+local function Land(bar)
+	local ghost = bar.ghost
+	Face(ghost)
+	ghost.start = GetTime()
+	ghost:SetAlpha(1)
+	ghost:Show()
+	ghost:SetScript("OnUpdate", FadeTick)
+end
+
+local function Tick(bar)
+	local elapsed = GetTime() - bar.start
+	if elapsed >= bar.dur then
+		bar:SetScript("OnUpdate", nil)
+		bar:Hide()
+		Land(bar)
+		SW:Layout()
+		return
+	end
+	bar:SetValue(elapsed / bar.dur)
+	SetTime(bar, bar.dur - elapsed)
 end
 
 local function Start(bar, dur)
@@ -142,6 +165,8 @@ local function Stop(bar)
 	bar.mirror = nil
 	bar:SetScript("OnUpdate", nil)
 	bar:Hide()
+	bar.ghost:SetScript("OnUpdate", nil)
+	bar.ghost:Hide()
 	SW:Layout()
 end
 
@@ -155,9 +180,16 @@ function SW:Build(spine)
 	self.host = host
 	self.main = Fill(host, MAIN_H, "laneSwing", 0)
 	self.off = Fill(host, OFF_H, "laneSwingOff", OFF_Y)
-	Face(self.main)
-	Face(self.off)
 	self.pair = { self.main, self.off }
+	for bar, spec in pairs({ [self.main] = { MAIN_H, "laneSwing", 0 },
+			[self.off] = { OFF_H, "laneSwingOff", OFF_Y } }) do
+		Face(bar)
+		-- The landed line, full and under the next swing's fill.
+		bar.ghost = Fill(host, spec[1], spec[2], spec[3])
+		bar.ghost:SetValue(1)
+		bar.ghost:SetFrameLevel(bar:GetFrameLevel())
+		bar:SetFrameLevel(bar.ghost:GetFrameLevel() + 1)
+	end
 
 	-- The label row, above the off hand's line, where your cast name goes:
 	-- a cast hides the swing (see UpdateShown), so the two never meet.
@@ -268,8 +300,12 @@ end
 
 local function OnBlizzardClear(frame)
 	if not SW.host then return end
-	if SW.main.mirror == frame then Stop(SW.main) end
-	if SW.off.mirror == frame then Stop(SW.off) end
+	for _, bar in ipairs(SW.pair) do
+		if bar.mirror == frame then
+			Stop(bar)
+			Land(bar)
+		end
+	end
 end
 
 --- Hooked once per bar: the copy for a secret swing, and alpha 0 whenever
