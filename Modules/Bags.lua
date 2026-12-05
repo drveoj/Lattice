@@ -2927,7 +2927,7 @@ function Bags:FinishSelling()
 	local s = self.selling
 	self.selling = nil
 	if not s or s.sold == 0 then return end
-	-- Kept so `/aether bags` can answer "what did that last run actually do",
+	-- Kept so `/lattice bags` can answer "what did that last run actually do",
 	-- which is a question worth being able to ask about something that spends
 	-- the player's items while they are looking somewhere else.
 	self.lastSale = { sold = s.sold, earned = s.earned, listed = s.worth }

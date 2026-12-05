@@ -64,7 +64,7 @@
 	     There is no clever way to have this both ways: either the digits are in
 	     the line or they are in the badge. So the module YIELDS. LevelReader()
 	     below detects an addon that reads the line and turns the strip off by
-	     itself, and says so in /aether tooltips. The setting is still there for
+	     itself, and says so in /lattice tooltips. The setting is still there for
 	     somebody who would rather have the badge - it is their tooltip - but
 	     the default is that the addon which needs the text gets the text.
 
@@ -406,7 +406,7 @@ end
 -- ---------------------------------------------------------------------------
 
 TT.skinned = {}          -- [frame] = true
-TT.order   = {}          -- registration order, for /aether tooltips
+TT.order   = {}          -- registration order, for /lattice tooltips
 
 --- Suppress the stock stone border.
 --
@@ -1534,9 +1534,9 @@ end
 -- diagnostics
 -- ---------------------------------------------------------------------------
 
---- What /aether tooltips prints. Per-frame results rather than a single
+--- What /lattice tooltips prints. Per-frame results rather than a single
 --  pass/fail, so a tooltip we never found shows up as absent rather than as
---  silence - the lesson from /aether chat.
+--  silence - the lesson from /lattice chat.
 function TT:Diagnose()
 	A:Print(("skinned " .. A.Val("%d") .. " tooltip frame%s.")
 		:format(#self.order, #self.order == 1 and "" or "s"))

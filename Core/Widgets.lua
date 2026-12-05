@@ -3739,6 +3739,11 @@ function W.ConfirmShown()
 	return confirm ~= nil and confirm:IsShown()
 end
 
+--- The dialog's box (text, yes, no, mid), or nil before the first one.
+function W.ConfirmBox()
+	return confirm and confirm.box
+end
+
 --- opts: text, yes, no, onYes, and optionally mid + onMid.
 function W.Confirm(opts)
 	confirm = confirm or BuildConfirm()

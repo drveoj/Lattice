@@ -1408,7 +1408,7 @@ function NP:OnEnable()
 
 	-- Casts. THE NATIVE EVENTS DO FIRE FOR A NAMEPLATE UNIT on this build, and
 	-- this comment used to say they never did - written when that was true and
-	-- left standing when it stopped being. Measured, not assumed: /aether diag
+	-- left standing when it stopped being. Measured, not assumed: /lattice diag
 	-- counts both sources, and a fight reports native events in the same
 	-- numbers as the library's.
 	--

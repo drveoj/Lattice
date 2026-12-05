@@ -1485,8 +1485,21 @@ function CreateFrame(kind, name, parent, template)
 	function f:EnableMouseWheel() end
 	function f:EnableKeyboard(v) self.__keyboard = v and true or false end
 	function f:IsKeyboardEnabled() return self.__keyboard or false end
-	function f:SetMovable() end
-	function f:SetResizable() end
+	-- Recorded: the client's SetUserPlaced throws on a frame that is neither
+	-- (#30, FloatingChatFrame.lua:1397 on a closed chat window).
+	function f:SetClampRectInsets(l, r, t, b) self.__clamp = { l, r, t, b } end
+	function f:GetClampRectInsets()
+		local c = self.__clamp or { 0, 0, 0, 0 }
+		return c[1], c[2], c[3], c[4]
+	end
+	function f:SetMovable(v) self.__movable = v and true or false end
+	function f:IsMovable() return self.__movable and true or false end
+	function f:SetUserPlaced(v)
+		if not (self.__movable or self.__resizable) then
+			error((self:GetName() or "frame") .. ":SetUserPlaced(): Frame is not movable or resizable", 2)
+		end
+		self.__userPlaced = v and true or false
+	end
 	function f:RegisterForDrag() end
 	function f:StartMoving() end
 	-- Sizing, recorded. A grip that calls StartSizing and never StopSizing is a
@@ -1920,11 +1933,9 @@ end
 
 function FCF_DockUpdate() _G.__dockUpdated = (_G.__dockUpdated or 0) + 1 end
 
---- Locking a chat window is also what SHOWS or hides its resize button, and
---  that is the whole mechanism behind the crash: unlocking every frame - which
---  Chat:SetUnlocked does - puts Blizzard's grip on a docked window, where its
---  own OnMouseUp errors. This mock did not exist at all, so Chat:SetUnlocked
---  returned at its first line and none of that code had ever run in here.
+--- Locking a chat window is also what SHOWS or hides its resize button:
+--  unlocking puts Blizzard's grip on a docked window, where its own
+--  OnMouseUp errors. Edit Mode unlocks the main window as it opens.
 function FCF_SetLocked(f, locked)
 	if not f then return end
 	f.isLocked = locked and true or false
@@ -7147,6 +7158,22 @@ do
 	cf.SetPointBase = cf.SetPoint
 	cf.ClearAllPointsBase = cf.ClearAllPoints
 
+	-- In the client two opposing anchors size a frame whatever SetSize said,
+	-- and Edit Mode keeps SetSize-ing this one while we anchor it (#30). The
+	-- mock's general rule is the other way round (see "a width that was SET").
+	local function span(self)
+		local p1, r1, rp1, x1, y1 = self:GetPoint(1)
+		local p2, r2, rp2, x2, y2 = self:GetPoint(2)
+		if self:GetNumPoints() == 2 and p1 == "TOPLEFT" and p2 == "BOTTOMRIGHT"
+			and r1 == r2 and rp1 == rp2 then
+			return x2 - x1, y1 - y2
+		end
+	end
+	local getW, getH = cf.GetWidth, cf.GetHeight
+	function cf:GetWidth() local w = span(self) return w or getW(self) end
+	function cf:GetHeight() local _, h = span(self) return h or getH(self) end
+	function cf:GetSize() return self:GetWidth(), self:GetHeight() end
+
 	_G.__editModeDirty = 0
 	function cf:SetPoint(...)
 		_G.__editModeDirty = _G.__editModeDirty + 1
@@ -7164,6 +7191,13 @@ do
 		cf:ClearAllPoints()
 		cf:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 35, 110)
 	end
+
+	-- The Edit Mode system parts (EditModeSystemTemplates.xml:171-196): its
+	-- apply and clamp, which we hook, and the box and handle we quieten.
+	function cf:ApplySystemAnchor() end
+	function cf:UpdateClampOffsets() self:SetClampRectInsets(-32, 25, 60, -32) end
+	cf.Selection = CreateFrame("Frame", nil, cf)
+	cf.EditModeResizeButton = CreateFrame("Button", nil, cf)
 end
 
 --- id, name, instanceID. ChannelLabel takes the second return.
@@ -8759,7 +8793,7 @@ section("the source itself: nothing under space that should not be", function()
 	-- AND NO HAND-WRITTEN COLOUR ESCAPES.
 	--
 	-- There were 203 of them and five distinct colours between them, two of
-	-- which - the accent and the type - are chrome. Every /aether line printed
+	-- which - the accent and the type - are chrome. Every /lattice line printed
 	-- the same violet whichever skin you were on, because the hex was baked
 	-- into the string at the moment it was built. They read from the palette
 	-- now, through A.Hi / A.Val / A.Good / A.Bad / A.Dim.
@@ -11060,7 +11094,7 @@ do
 	do
 		local run = SlashCmdList["AETHERUI"]
 		run("zen zoom 5")
-		check(math.abs(zcfg.cameraZoom - 5) < 0.001, "/aether zen zoom sets the distance")
+		check(math.abs(zcfg.cameraZoom - 5) < 0.001, "/lattice zen zoom sets the distance")
 
 		run("zen zoom 99")
 		check(zcfg.cameraZoom == 15, "and each one clamps rather than taking whatever"
@@ -11274,7 +11308,7 @@ do
 	check(eb._pill._edgeColor == A.Palette.c.glassEdge,
 		"and that hairline uses the same colour as the chat panel rim")
 	check(A.Movers.registry.chat ~= nil,
-		"chat registers a mover, so /aether unlock moves it like everything else")
+		"chat registers a mover, so /lattice unlock moves it like everything else")
 
 	-- the grey "CE_TEXT": Blizzard puts its own header back on focus and on every
 	-- channel change, so blanking it once was never going to hold
@@ -11402,7 +11436,33 @@ do
 	-- so "leave Blizzard's alone" put a working-looking control inside the
 	-- Combat Log that took the chat window down when clicked.
 	do
-		local Cm, conf = A:GetModule("chat"), A.Config:Module("chat")
+		-- Blizzard's grip on a docked window: off, because clicking it errors.
+		local Cm, cf2 = A:GetModule("chat"), _G.ChatFrame2
+		local bz = cf2 and (cf2.ResizeButton or _G.ChatFrame2ResizeButton)
+		if bz then
+			cf2.isDocked = 1
+			bz:Show()
+			Cm:HideDockedGrip(cf2)
+			check(not bz:IsShown() and not bz:IsMouseEnabled(),
+				"Blizzard's own grip is switched off on a DOCKED window - its"
+				.. " OnMouseUp does arithmetic on a saved position a docked frame"
+				.. " has not got, so it is a control that only errors")
+		end
+		-- #30: locking is Blizzard's. A profile saved with the old settings
+		-- off (Joe's is) still leaves a window as Blizzard made it
+		-- (ChatFrame10 lost SetUserPlaced).
+		local conf = A.Config:Module("chat")
+		local wasU, wasR = conf.unlocked, conf.resizable
+		conf.unlocked, conf.resizable = false, false
+		cf2:SetMovable(true)
+		cf2:SetResizable(true)
+		Cm:SkinFrame(cf2)
+		check(cf2:IsMovable() and cf2:IsResizable(),
+			"skinning a chat window never locks it or stops it sizing")
+		conf.unlocked, conf.resizable = wasU, wasR
+	end
+	do
+		local Cm = A:GetModule("chat")
 		local g = Cm._grip
 		check(g ~= nil, "the chat panel has a resize grip of its own")
 
@@ -11441,30 +11501,6 @@ do
 			.. " vs " .. tostring(handle:GetFrameStrata()) .. ")")
 		check(ORDER[g:GetFrameStrata()] < ORDER.TOOLTIP,
 			"but below a tooltip, which still has to draw over everything")
-
-		-- Blizzard's, on a docked window: off, because clicking it errors.
-		local bz = _G.ChatFrame1ResizeButton
-		_G.ChatFrame1.isDocked = 1
-		Cm:SetUnlocked(_G.ChatFrame1)
-		check(not bz:IsShown() and not bz:IsMouseEnabled(),
-			"Blizzard's own grip is switched off on a DOCKED window - its"
-			.. " OnMouseUp does arithmetic on a saved position a docked frame"
-			.. " has not got, so it is a control that only errors")
-
-		_G.ChatFrame1.isDocked = nil
-		Cm:SetUnlocked(_G.ChatFrame1)
-		check(bz:IsShown(),
-			"but an UNDOCKED window keeps its own, where it works and where our"
-			.. " panel is not drawn")
-		_G.ChatFrame1.isDocked = 1
-
-		conf.resizable = false
-		Cm:ShowGrip(true)
-		check(not Cm._grip:IsShown(), "the option still turns it off")
-		conf.resizable = true
-		Cm:ShowGrip(true)
-		check(Cm._grip:IsShown() and Cm._grip:GetAlpha() == 1,
-			"and back on VISIBLE (alpha " .. tostring(Cm._grip:GetAlpha()) .. ")")
 	end
 
 	-- What it DOES, which is the half you cannot see.
@@ -11497,17 +11533,20 @@ do
 				"with a floor under both axes (" .. tostring(cf:GetWidth())
 				.. "x" .. tostring(cf:GetHeight()) .. ")")
 
-			_G.__savedDims = nil
+			-- #30: by its anchors, never SetSize (which runs the dock's
+			-- OnSizeChanged inside our call), and never Edit Mode's override.
+			check(cf:GetNumPoints() == 2 and select(1, cf:GetPoint(2)) == "BOTTOMRIGHT",
+				"the grip sizes the window by a second anchor, not SetSize")
+
 			A.db.char.chat = {}
+			_G.__dockUpdated = 0
+			local dirty = _G.__editModeDirty
 			g:GetScript("OnMouseUp")(g)
 			check(g._sizing == nil, "letting go ends the drag")
-			check(_G.__savedDims ~= nil,
-				"and the new size is handed to the client's own record -"
-				.. " DIMENSIONS, not position: a docked window has none of the"
-				.. " latter, which is the call that was erroring")
-			-- ...and to OURS, from the drag itself rather than only when a test
-			-- asks. This is the write that survives the reload; Blizzard's does
-			-- not, because the dock re-flows the window afterwards.
+			check((_G.__dockUpdated or 0) == 0 and _G.__editModeDirty == dirty,
+				"and neither the dock nor Edit Mode is told anything from our code")
+			-- Ours, from the drag itself: Blizzard skips the main window when it
+			-- restores sizes, so this is the record that survives a reload.
 			check(A.db.char.chat.w == math.floor(cf:GetWidth() + 0.5)
 				and A.db.char.chat.h == math.floor(cf:GetHeight() + 0.5),
 				"and to ours, written by the drop itself ("
@@ -11522,88 +11561,63 @@ do
 				.. " the frame goes away under the cursor")
 			A.Movers:Lock()
 
-			-- ...AND IT SURVIVES A RELOAD.
-			--
-			-- Blizzard's own record is written above and does not come back:
-			-- the dock owns the layout of every window docked into it, and on
-			-- login it re-flows ChatFrame1 to the dock's own idea of the size
-			-- after the saved dimensions have been applied. So the window was
-			-- the right shape until you reloaded and the wrong shape after,
-			-- which is exactly what the POSITION did before it was hooked.
-			cf:SetSize(640, 320)
-			Cm:SaveSize(cf)
-			check(A.db.char.chat.w == 640 and A.db.char.chat.h == 320,
-				"the size is written down per character, in the window's own"
-				.. " units (" .. tostring(A.db.char.chat.w) .. "x"
-				.. tostring(A.db.char.chat.h) .. ")")
-
-			-- The dock helps itself to the frame, which is the whole bug.
-			cf:SetSize(430, 120)
-			_G.__dockUpdated = 0
-			check(Cm:RestoreSize(cf), "restoring reports that it did something")
+			-- ...AND IT SURVIVES EDIT MODE, which puts the window back on its
+			-- own record at login, on a layout change and around its window.
+			A.db.char.chat.w, A.db.char.chat.h = 640, 320
+			Cm:Place()
 			check(cf:GetWidth() == 640 and cf:GetHeight() == 320,
-				"and puts the player's size back over whatever the dock decided"
-				.. " (" .. tostring(cf:GetWidth()) .. "x"
+				"the saved size is the window's two corners (" .. tostring(cf:GetWidth())
+				.. "x" .. tostring(cf:GetHeight()) .. ")")
+			local p1, _, rp1, x1, y1 = cf:GetPoint(1)
+			cf:SetSize(430, 120)
+			_G.__editModeApplyLayout()
+			check(cf:GetNumPoints() == 1,
+				"(Edit Mode's apply leaves one anchor and its own size)")
+			-- Not inside Edit Mode's call: our hook only asks for the next frame.
+			cf:ApplySystemAnchor()
+			check(cf:GetNumPoints() == 1 and Cm._placer and Cm._placer:IsShown(),
+				"its apply runs none of our placing inside it; we wait a frame")
+			local dirty = _G.__editModeDirty
+			Cm._placer:GetScript("OnUpdate")(Cm._placer, 0.016)
+			local q1, _, rq1, u1, v1 = cf:GetPoint(1)
+			check(cf:GetWidth() == 640 and cf:GetHeight() == 320
+				and q1 == p1 and rq1 == rp1 and u1 == x1 and v1 == y1
+				and _G.__editModeDirty == dirty,
+				"and then the window is ours again, place and size, through the"
+				.. " widget's own SetPoint (" .. tostring(cf:GetWidth()) .. "x"
 				.. tostring(cf:GetHeight()) .. ")")
-			-- Telling the dock is not optional. It owns the layout of every
-			-- window docked into it, so a size set behind its back lasts until
-			-- the next thing that makes it think - which is the same reason the
-			-- drag itself calls this.
-			check((_G.__dockUpdated or 0) > 0,
-				"and tells the dock, which is the thing that decides")
 
-			-- Through the hook the client actually calls, which is the path a
-			-- reload takes rather than one the test invents.
-			cf:SetSize(430, 120)
-			if _G.FCF_RestorePositionAndDimensions then
-				_G.FCF_RestorePositionAndDimensions(cf)
-			end
-			check(cf:GetWidth() == 640 and cf:GetHeight() == 320,
-				"including when the CLIENT restores the window, which is the"
-				.. " moment it is overwritten (" .. tostring(cf:GetWidth())
-				.. "x" .. tostring(cf:GetHeight()) .. ")")
+			local base = cf.SetPointBase
+			local n = 0
+			cf.SetPointBase = function(...) n = n + 1 return base(...) end
+			Cm:Place()
+			cf.SetPointBase = base
+			check(n == 0, "placing a window already in place writes nothing")
 
-			-- The client does not always go through that hook. On some clients
-			-- UPDATE_CHAT_WINDOWS arrives at login on its own, and the module
-			-- may be enabled - from the options panel - long after any of it.
-			-- Both of the other ways in are asked as well.
-			cf:SetSize(430, 120)
-			fire("UPDATE_CHAT_WINDOWS")
-			check(cf:GetWidth() == 640 and cf:GetHeight() == 320,
-				"a chat event the client fires on its own puts it back too ("
-				.. tostring(cf:GetWidth()) .. "x" .. tostring(cf:GetHeight()) .. ")")
-
-			cf:SetSize(430, 120)
-			Cm:OnEnable()
-			check(cf:GetWidth() == 640 and cf:GetHeight() == 320,
-				"and so does enabling the module, which is the case at a fresh"
-				.. " login where the client restored the window before this"
-				.. " addon had loaded a hook to hear it (" .. tostring(cf:GetWidth())
-				.. "x" .. tostring(cf:GetHeight()) .. ")")
-
-			-- Already right: no churn. Every restore calls FCF_DockUpdate, and
-			-- doing that on every chat event for a window that has not moved is
-			-- the dock relaying itself for nothing several times a second.
-			check(not Cm:RestoreSize(cf),
-				"a window already the right size is left entirely alone")
+			-- Edit Mode's clamp is its box, 32-60 past the window; ours is the
+			-- window, or a chat near an edge is held off it.
+			cf:SetClampRectInsets(-32, 25, 60, -32)
+			cf:UpdateClampOffsets()
+			Cm._placer:GetScript("OnUpdate")(Cm._placer, 0.016)
+			local l, r, t, b = cf:GetClampRectInsets()
+			check(l == 0 and r == 0 and t == 0 and b == 0,
+				"Edit Mode's clamp on the window is put back to the window's own")
 
 			-- A saved variable is a file somebody can edit, and a 12px chat
 			-- window cannot be fixed from inside the game.
 			A.db.char.chat.w, A.db.char.chat.h = 5, 5
-			cf:SetSize(430, 120)
-			Cm:RestoreSize(cf)
+			Cm:Place()
 			check(cf:GetWidth() >= 200 and cf:GetHeight() >= 90,
 				"and a nonsense size in the saved variables is clamped to the"
 				.. " same floor the grip enforces (" .. tostring(cf:GetWidth())
 				.. "x" .. tostring(cf:GetHeight()) .. ")")
 
-			-- Nothing saved: the client's own answer stands.
+			-- Nothing saved: one anchor, and the size the client gave it.
 			A.db.char.chat.w, A.db.char.chat.h = nil, nil
 			cf:SetSize(430, 120)
-			check(not Cm:RestoreSize(cf),
-				"with nothing written down it does not interfere")
-			check(cf:GetWidth() == 430,
-				"leaving the window exactly as the client left it")
+			Cm:Place()
+			check(cf:GetNumPoints() == 1 and cf:GetWidth() == 430,
+				"with nothing written down the size is left as the client has it")
 
 			-- And a size the grip would refuse to produce is never written.
 			cf:SetSize(50, 40)
@@ -11731,6 +11745,14 @@ do
 			"and the next plain line is styled with a secret one in the history ("
 			.. tostring(after) .. ")")
 	end
+
+	-- The client sends empty system lines. Wrapped in the dim colour, each one
+	-- took a line of height with nothing in it: gaps in the log.
+	f:AddMessage("", 1, 1, 0, ChatTypeInfo.SYSTEM.id)
+	check(f.__last == "", "an empty system line is left empty, not wrapped in a colour ("
+		.. tostring(f.__last):gsub("|", "||") .. ")")
+	f:AddMessage("You are no longer rested.", 1, 1, 0, ChatTypeInfo.SYSTEM.id)
+	check(f.__last:find("^|cff") ~= nil, "and a real one is still dimmed")
 
 	-- Badges are one atlas, addressed by row. Wrong row is a silent bug - it
 	-- draws *a* pill, just the wrong word - so the row is read back and checked.
@@ -11900,7 +11922,7 @@ do
 	-- set - which is silent, because printing the old value looks like an answer.
 	SlashCmdList["AETHERUI"]("chat badges off")
 	check(A.db.profile.modules.chat.badges == false,
-		"/aether chat badges off actually turns them off")
+		"/lattice chat badges off actually turns them off")
 	SlashCmdList["AETHERUI"]("chat badges on")
 	check(A.db.profile.modules.chat.badges == true, "and on again")
 
@@ -11933,7 +11955,7 @@ do
 		"and there is no tab until it is asked for - this one writes into"
 		.. " Blizzard's saved variables and outlives the addon")
 
-	check(C:SetWhisperTab(true), "/aether chat whispers on creates it")
+	check(C:SetWhisperTab(true), "/lattice chat whispers on creates it")
 	local wf = C:WhisperFrame()
 	check(wf ~= nil, "and it can be found again by name")
 	check(wf.__groups.WHISPER and wf.__groups.BN_WHISPER,
@@ -12263,210 +12285,51 @@ do
 	A.Movers:Unregister("__testpanel")
 end
 
-print("== movers: a borrowed frame's real owner gets told too ==")
+print("== chat: the window is ours, and Edit Mode is kept off it (#30) ==")
 do
-	-- The report: on a NEW character, unlock, drag the chat window, and a few
-	-- seconds later it is back where it started - "like the new position isn't
-	-- properly stored and the next sweep shoves it back".
-	--
-	-- It WAS stored. Ours was. ChatFrame1 belongs to Blizzard's FCF dock, which
-	-- keeps its own per-character record and re-applies it on events we do not
-	-- all hear - and it had no idea we moved anything, because we drag the frame
-	-- directly rather than through its tab. On a played character its record is
-	-- near enough to where you had things that nothing looks wrong; on a new one
-	-- it is the default corner.
+	local Cm = A:GetModule("chat")
 	local cf = _G.ChatFrame1
 	check(cf ~= nil and A.Movers.registry.chat ~= nil,
 		"the chat frame is registered as a mover")
 
-	-- A NEW CHARACTER: Blizzard has no record of this window at all.
-	_G.__fcfSaved = {}
+	-- Edit Mode can't grab it: its box and handle are see-through and deaf.
+	check(cf.Selection:GetAlpha() == 0 and not cf.Selection:IsMouseEnabled()
+		and cf.EditModeResizeButton:GetAlpha() == 0
+		and not cf.EditModeResizeButton:IsMouseEnabled(),
+		"Edit Mode's box and resize handle on the window are quiet")
 
+	-- A nudge saves ours, and tells Blizzard nothing: it skips the main
+	-- window when it restores, and its save ran our code in its business.
+	_G.__fcfSaved = {}
 	A.Movers:Unlock()
 	local h = A.Movers.registry.chat.handle
-	check(h ~= nil, "and it has a handle to drag")
-
 	cf:ClearAllPoints()
 	cf:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 300, 400)
-	h:GetScript("OnMouseWheel")(h, 1)      -- a nudge, which saves the same way
-
+	h:GetScript("OnMouseWheel")(h, 1)
 	check(A.db.profile.anchors.chat ~= nil, "our own record is written")
-	check(_G.__fcfSaved[cf:GetID()] ~= nil,
-		"and so is BLIZZARD's - a frame we borrowed has an owner that keeps its"
-		.. " own answer, and two records that disagree are decided by whoever"
-		.. " restores last")
-
-	-- Now the thing that happens a few seconds later.
-	local before = select(5, cf:GetPoint(1))
-	FCF_RestorePositionAndDimensions(cf)
-	check(select(5, cf:GetPoint(1)) == before,
-		"so when the dock restores its own position, it restores OURS (want "
-		.. tostring(before) .. ", got " .. tostring(select(5, cf:GetPoint(1)))
-		.. ")")
-
-	-- ...and it holds even when Blizzard's own record says something else.
-	--
-	-- Telling the dock where we put the window was necessary and not
-	-- sufficient: the window still walked home. A fix aimed at one event was
-	-- never going to hold, because this is not one event - the dock restores
-	-- from UPDATE_FLOATING_CHAT_WINDOWS, from window open and close, from its
-	-- own settings panel. So the hook is on the ACT, not on its causes.
-	_G.__fcfSaved[cf:GetID()] = { point = "BOTTOMLEFT", x = 999, y = 999 }
-	FCF_RestorePositionAndDimensions(cf)
-	check(select(5, cf:GetPoint(1)) == before,
-		"a dock record that disagrees with ours still loses - hooksecurefunc"
-		.. " runs AFTER the original, so whatever Blizzard just applied, ours"
-		.. " is what is left on the frame (want " .. tostring(before)
-		.. ", got " .. tostring(select(5, cf:GetPoint(1))) .. ")")
-
-	-- And with no record at all, which is the new character in the report.
-	_G.__fcfSaved = {}
-	FCF_RestorePositionAndDimensions(cf)
-	check(select(5, cf:GetPoint(1)) == before,
-		"and so does no record at all, which is what a new character has (want "
-		.. tostring(before) .. ", got " .. tostring(select(5, cf:GetPoint(1)))
-		.. ")")
-
-	-- Only for the window we actually manage. Restoring a DIFFERENT chat window
-	-- is Blizzard's business and none of ours, and reaching in to re-anchor
-	-- ChatFrame1 every time any window is restored is work we were not asked to
-	-- do - the kind that is invisible until the day it is not.
-	if _G.ChatFrame2 then
-		cf:ClearAllPoints()
-		cf:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 77, 77)
-		FCF_RestorePositionAndDimensions(_G.ChatFrame2)
-		check(select(5, cf:GetPoint(1)) == 77,
-			"restoring another chat window leaves ours alone (got "
-			.. tostring(select(5, cf:GetPoint(1))) .. ")")
-		A.Movers:Restore("chat")
-	end
-
-	-- THE CHARACTER WHO NEVER DRAGGED ANYTHING.
-	--
-	-- Every check above opens with a nudge, and a nudge writes BOTH records -
-	-- which is exactly why this survived three attempts at it. The handshake
-	-- lived only on the save path, so a character who has never moved the chat
-	-- window has never triggered it: we place the frame from our own default and
-	-- Blizzard is holding its own answer, untouched. Then the first restore path
-	-- we are not hooked to - and there are more of them than anyone can name -
-	-- puts the window back in its corner, a few seconds after login.
-	do
-		local wasOurs = A.db.profile.anchors.chat
-		A.db.profile.anchors.chat = nil
-		_G.__fcfSaved = {}
-
-		A.Movers:Restore("chat")
-
-		local d = A.Movers.registry.chat.default
-		local point, _, _, x, y = cf:GetPoint(1)
-		check(point == d.point and x == d.x and y == d.y,
-			"with nothing saved on either side the window goes to OUR default ("
-			.. tostring(point) .. " " .. tostring(x) .. "," .. tostring(y) .. ")")
-
-		local rec = _G.__fcfSaved[cf:GetID()]
-		check(rec ~= nil and rec.point == d.point and rec.x == d.x and rec.y == d.y,
-			"and the dock is told about it on THAT path too - told only when the"
-			.. " player dragged, a character who never touched the chat window"
-			.. " left Blizzard holding its own default, and every restore path we"
-			.. " had not hooked was right to put the frame back in the corner")
-
-		A.db.profile.anchors.chat = wasOurs
-		A.Movers:Restore("chat")
-	end
-
+	check(next(_G.__fcfSaved) == nil, "and Blizzard's chat record is left alone")
 	A.Movers:Lock()
-end
 
-print("== chat: whatever moves the window, we find out who ==")
-do
-	-- FOUR FIXES AND COUNTING. Tell the dock; hook the restore; tell the dock on
-	-- the restore path as well as the drag path. Each was necessary, none was
-	-- sufficient, and every one of them named a function - which only works if
-	-- you can name them all.
-	--
-	-- So this asks the frame instead. Every way of moving a frame ends at its
-	-- own SetPoint, and the thing that has been missing from four reports is the
-	-- NAME of whatever does it.
-	local Cm = A:GetModule("chat")
-	local cf = _G.ChatFrame1
-
-	A.Movers:Lock()
+	-- NOTHING HOOKS SetPoint: that ran our code inside Edit Mode's apply and
+	-- tainted its exit. Its apply only asks for the next frame.
+	local want = A.db.profile.anchors.chat
 	A.Movers:Restore("chat")
-	Cm.moves = {}
-
-	local want = A.db.profile.anchors.chat or A.Movers.registry.chat.default
-
-	-- The shape a real stack has from inside a hook on a widget method: ours,
-	-- then the C function we hooked, then the Lua that called it. The FIRST
-	-- report back said "by [C]: in function 'SetPoint'" for every move, which is
-	-- true and useless - it names the method we are standing in rather than
-	-- whoever called it.
-	_G.__stack =
-		"Interface/AddOns/Lattice/Modules/Chat.lua:2210: in function <Lattice/Chat.lua>\n"
-		.. "[C]: in function 'SetPoint'\n"
-		.. "Interface/FrameXML/FloatingChatFrame.lua:1502: in function `FCF_UpdateDockPosition'\n"
-		.. "Interface/FrameXML/UIParent.lua:3300: in function `UIParent_ManageFramePositions'"
-
-	cf:ClearAllPoints()
-	cf:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 32, 32)
-
+	_G.__editModeApplyLayout()
+	check(select(5, cf:GetPoint(1)) == 110,
+		"Edit Mode's apply is left to finish untouched")
+	cf:ApplySystemAnchor()
+	Cm._placer:GetScript("OnUpdate")(Cm._placer, 0.016)
 	local point, _, _, x, y = cf:GetPoint(1)
 	check(point == want.point and x == want.x and y == want.y,
-		"a SetPoint from anywhere at all is answered (" .. tostring(point) .. " "
-		.. tostring(x) .. "," .. tostring(y) .. ")")
+		"and on the next frame the window is back where we keep it ("
+		.. tostring(point) .. " " .. tostring(x) .. "," .. tostring(y) .. ")")
+	_G.__editModeApplyLayout()
+	fire("EDIT_MODE_LAYOUTS_UPDATED")
+	Cm._placer:GetScript("OnUpdate")(Cm._placer, 0.016)
+	check(select(4, cf:GetPoint(1)) == want.x,
+		"and after a layout change too")
 
-	check(#Cm.moves == 1, "and written down (" .. #Cm.moves .. ")")
-	check(Cm.moves[1] and Cm.moves[1].by
-		and Cm.moves[1].by:find("FloatingChatFrame", 1, true) ~= nil,
-		"BY NAME - the first line of the stack that is neither ours nor the C"
-		.. " function we hooked. Ours sits between the SetPoint and whoever asked"
-		.. " for it, and `[C]: in function 'SetPoint'` is the method we are"
-		.. " standing in, so both are true answers that name nobody (got "
-		.. tostring(Cm.moves[1] and Cm.moves[1].by) .. ")")
-	check(Cm.moves[1] and Cm.moves[1].x == 32,
-		"with where it was trying to put it (" .. tostring(Cm.moves[1].x) .. ")")
-
-	-- NOT WHILE THE PLAYER IS ARRANGING THINGS. Our own drag is a SetPoint on
-	-- every frame of it, so a watcher that answers back is a window that cannot
-	-- be moved at all.
-	A.Movers:Unlock()
-	Cm.moves = {}
-	cf:ClearAllPoints()
-	cf:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 300, 300)
-	check(select(5, cf:GetPoint(1)) == 300 and #Cm.moves == 0,
-		"but with frames unlocked it says nothing and moves nothing (y="
-		.. tostring(select(5, cf:GetPoint(1))) .. ", " .. #Cm.moves .. " logged)")
-
-	A.Movers:Lock()
-	A.Movers:Restore("chat")
-
-	-- And the readout, which is what gets pasted into the next report.
-	local okWhere = pcall(A.ChatWhere, A)
-	check(okWhere,
-		"and `/aether chat where` reads it back without throwing - a diagnostic"
-		.. " that errors is the one thing worse than no diagnostic")
-
-	-- AND THE THING THAT WAS ACTUALLY DOING IT.
-	--
-	-- The stack finally named it: Blizzard_EditMode, ApplySystemAnchor. The chat
-	-- window is a registered Edit Mode system, and Edit Mode re-applies its own
-	-- saved layout at login - every system reset to TOPLEFT 0,0 first, then this
-	-- one placed at its preset BOTTOMLEFT 35,110. Four fixes were aimed at the
-	-- FCF dock, which was never the owner.
-	do
-		Cm.moves = {}
-		_G.__stack = ""
-
-		_G.__editModeApplyLayout()
-
-		local point, _, _, x, y = cf:GetPoint(1)
-		check(point == want.point and x == want.x and y == want.y,
-			"Edit Mode applying its own layout does not take the window with it ("
-			.. tostring(point) .. " " .. tostring(x) .. "," .. tostring(y) .. ")")
-		check(#Cm.moves == 2,
-			"and both of its steps are caught - the reset to 0,0 and the preset"
-			.. " it lands on (" .. #Cm.moves .. ")")
-	end
+	A:ChatWhere()   -- no pcall: a throw here is our bug, and stops the run
 
 	-- AND WE DO NOT DIRTY ITS LAYOUT PUTTING OURS BACK. A managed frame's
 	-- SetPoint is SetPointOverride, which anchors the frame and then tells the
@@ -12497,9 +12360,6 @@ do
 		ch:GetScript("OnDragStop")(ch)
 		if not wasUnlocked then A.Movers:Lock(true) end
 	end
-
-	_G.__stack = ""
-	Cm.moves = {}
 end
 
 -- ---------------------------------------------------------------------------
@@ -14277,7 +14137,7 @@ for _, cmd in ipairs({ "", "status", "diag", "hide", "scale 1.2", "shadow 14", "
 	"bar stance page 2", "bar 1 backdrop", "bar 1 backdrop",
 	"module unitframes off", "module unitframes on", "bogus" }) do
 	local ok, err = pcall(SlashCmdList["AETHERUI"], cmd)
-	if not ok then fail("/aether " .. cmd .. ": " .. tostring(err)) end
+	if not ok then fail("/lattice " .. cmd .. ": " .. tostring(err)) end
 end
 check(A:GetModule("unitframes").enabled, "module toggled back on cleanly")
 -- FOUR NOW: player, target, pet and the target's target - and on Forever the
@@ -14778,7 +14638,7 @@ do
 		"the shipped defaults migrate to the game's own numbers (" .. ab.size
 		.. "/" .. ab.spacing .. "/" .. ab.padding .. ", +" .. ab.fontDelta .. ")")
 
-	-- AND NOT A CHOICE. A player who typed /aether bar size 62 keeps it - which
+	-- AND NOT A CHOICE. A player who typed /lattice bar size 62 keeps it - which
 	-- is the difference between a migration and helping yourself to somebody's
 	-- settings. One field off the old set is enough to say they touched it.
 	local chosen = { profile = { modules = { actionbars =
@@ -23435,9 +23295,11 @@ do
 		check(LY:Encode():find("chat=screen,BOTTOMLEFT,BOTTOMLEFT,24,24,320x160", 1, true) ~= nil,
 			"and is written back with it (" .. tostring(LY:Encode():match("chat=[^;]*")) .. ")")
 		check(LY:Matches(sized), "and reads back as the layout on screen")
-		CF:SetSize(cw + 40, ch)
+		A.db.char.chat.w = 360
+		A:GetModule("chat"):Place()
 		check(not LY:Matches(sized), "but a window of another size is another arrangement")
-		CF:SetSize(cw, ch)
+		A.db.char.chat.w = 320
+		A:GetModule("chat"):Place()
 		if A.db.char.chat then A.db.char.chat.w, A.db.char.chat.h = sw0, sh0 end
 	end
 	refused("LAT1;b=1;chat=screen,BOTTOMLEFT,BOTTOMLEFT,24,24,0x150", "a window of no width")
@@ -24756,7 +24618,7 @@ do
 	TBm:ToggleTile(lock)
 	check(A.Movers.unlocked == true,
 		"and toggling it moves the MOVERS flag rather than a copy in the"
-		.. " profile - /aether lock and the options panel move the same one, and"
+		.. " profile - /lattice lock and the options panel move the same one, and"
 		.. " a second answer would go stale the first time either was used")
 	check(TBm:TileState(lock) == true, "which reads back On")
 
@@ -24764,7 +24626,7 @@ do
 	-- wrong and the whole reason `mode` reads through to the module.
 	A.Movers:Lock()
 	check(TBm:TileState(lock) == false,
-		"and /aether lock, which never touches the Toolbox, is seen by the tile"
+		"and /lattice lock, which never touches the Toolbox, is seen by the tile"
 		.. " on the next read")
 
 	-- ...and the tile is REDRAWN, not merely readable.
@@ -25720,7 +25582,7 @@ do
 		A.Launchers:Scan()
 		A:GetModule("toolbox"):ClaimPins()
 		run("toolbox pin CmdLauncher")
-		check(TBm:IsPinned("CmdLauncher"), "/aether toolbox pin pins")
+		check(TBm:IsPinned("CmdLauncher"), "/lattice toolbox pin pins")
 		run("toolbox pin cmdlauncher")
 		check(not TBm:IsPinned("CmdLauncher"),
 			"and matches the name however it was typed")
@@ -25741,7 +25603,7 @@ do
 	end
 
 	check(pcall(run, "toolbox"),
-		"and /aether toolbox reports without erroring - a diagnostic that throws"
+		"and /lattice toolbox reports without erroring - a diagnostic that throws"
 		.. " is the one thing worse than no diagnostic")
 end
 
@@ -26519,7 +26381,7 @@ do
 	check(next(b.__events) == nil, "and deaf")
 
 	check(AB.hideReport["<blizzard buttons>"] ~= nil,
-		"the button sweep is reported in /aether diag")
+		"the button sweep is reported in /lattice diag")
 	check(_G.__clearedOverrides.MainActionBar,
 		"Blizzard's bar has its override bindings cleared - the modern bar code"
 		.. " re-points the ACTIONBUTTON keys at its own buttons, and last writer wins")
@@ -29986,6 +29848,35 @@ do
 	A.Widgets.Confirm({ text = "", onYes = function() _G.__confirmYes = true end })
 	A.Widgets.CloseConfirm()
 	check(not A.Widgets.ConfirmShown(), "the dialog closes")
+
+	-- #31: the client refuses the delete from a dialog's button, so here it is
+	-- not a hardware press. Delete arms; the next press deletes.
+	local function Yes()
+		local yes = A.Widgets.ConfirmBox().yes
+		_G.__hardware = false
+		yes:GetScript("OnClick")(yes, "LeftButton")
+		_G.__hardware = true
+	end
+	CV:MakeRoom()
+	Yes()
+	check(#_G.__deleted == 0 and CV._armed ~= nil and not A.Widgets.ConfirmShown(),
+		"the dialog's Delete arms the item and deletes nothing")
+	CV:MakeRoom()
+	check(#_G.__deleted == 1 and _G.__deleted[1].id == 1183 and CV._armed == nil,
+		"and the next press deletes it")
+	_G.__deleted = {}
+	_G.__bags[0].slots[5] = { 1183, 1 }
+	CV:MakeRoom()
+	Yes()
+	CV._armed.at = CV._armed.at - 11
+	CV:MakeRoom()
+	check(#_G.__deleted == 0 and A.Widgets.ConfirmShown(),
+		"a press after ten seconds asks again instead")
+	A.Widgets.CloseConfirm()
+	CV:MakeRoom()
+	Yes()
+	fire("PLAYER_REGEN_DISABLED")
+	check(CV._armed == nil, "and a fight disarms it")
 
 	cc.makeRoomConfirmGrey = false
 	CV:MakeRoom()
@@ -34418,7 +34309,7 @@ section("tooltips: adopting frames whose names cannot be known in advance", func
 	T:Register(anon)
 	check(pcall(T.OnUnit, T, anon), "a nameless tooltip does not throw the unit handler")
 
-	check(pcall(T.Diagnose, T), "and /aether tooltips reports without erroring")
+	check(pcall(T.Diagnose, T), "and /lattice tooltips reports without erroring")
 end)
 
 section("tooltips: a template this cannot parse costs a badge, not a line", function()
@@ -34562,6 +34453,8 @@ do
 end
 
 print("== rename: AetherUI is now Lattice, said once ==")
+check(SLASH_AETHERUI1 == "/lattice" and SLASH_AETHERUI2 == nil and SLASH_AETHERUI3 == nil,
+	"/lattice is the only command; the old /aether aliases are gone")
 do
 	local realName, realNoticed = A.name, A.db.global.renameNoticed
 	local realLoaded, realDisable, realSave = C_AddOns.IsAddOnLoaded,
@@ -34718,7 +34611,7 @@ do
 		"leaving out Lattice itself and anything installed but not loaded ("
 		.. listed .. ")")
 
-	-- /aether diag answers into the chat frame, the one place its answer cannot
+	-- /lattice diag answers into the chat frame, the one place its answer cannot
 	-- be selected.
 	local grabbed = Errors:Capture(function()
 		A:Print("|cff9d7bffcoloured|r line one")
@@ -37926,7 +37819,7 @@ section("party: a diagnostic that answers the question", function()
 	local ok, err = pcall(A.PartyDiag, function(fmt, ...)
 		lines[#lines + 1] = string.format(fmt, ...)
 	end)
-	check(ok, "/aether party reports without erroring (" .. tostring(err) .. ")")
+	check(ok, "/lattice party reports without erroring (" .. tostring(err) .. ")")
 
 	local all = table.concat(lines, "\n")
 	check(all:find("party1", 1, true) ~= nil, "with a row per member")

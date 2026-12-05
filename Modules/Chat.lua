@@ -495,6 +495,27 @@ end
 -- the frame itself
 -- ---------------------------------------------------------------------------
 
+--- The main chat window is an Edit Mode system on both clients, and we place
+--  it (#30). Edit Mode's box and resize handle on it go see-through and deaf
+--  to the mouse, so Edit Mode can't grab it. They stay where they are, as
+--  Edit Mode still writes to them. Method from EllesmereUI
+--  (EUI_Chat_Position.lua:712-728).
+function Chat:QuietEditMode(on)
+	local cf = _G.ChatFrame1
+	if not cf then return end
+	for _, part in ipairs({ cf.Selection or false, cf.EditModeResizeButton or false }) do
+		if part then
+			part:SetAlpha(on and 0 or 1)
+			if part.SetMouseClickEnabled then
+				part:SetMouseClickEnabled(not on)
+				part:SetMouseMotionEnabled(not on)
+			else
+				part:EnableMouse(not on)
+			end
+		end
+	end
+end
+
 function Chat:SkinFrame(f)
 	if not f then return end
 	local cfg = A.Config:Module("chat")
@@ -510,7 +531,7 @@ function Chat:SkinFrame(f)
 	if f.SetFading then f:SetFading(cfg.fadeMessages == true) end
 	if f.SetTimeVisible then f:SetTimeVisible(cfg.timeVisible or 120) end
 
-	if f.SetClampRectInsets then f:SetClampRectInsets(0, 0, 0, 0) end
+	Chat:Unclamp(f)
 	-- SetResizeBounds replaced the pair on modern clients.
 	if f.SetResizeBounds then f:SetResizeBounds(120, 40, 2000, 2000)
 	else
@@ -522,7 +543,7 @@ function Chat:SkinFrame(f)
 	self:ParkButtons(f)
 	self:SkinEditBox(f)
 	self:SkinResize(f)
-	self:SetUnlocked(f)
+	self:HideDockedGrip(f)
 	-- Once per frame and idempotent, so a temporary window that appears later -
 	-- or the whispers tab, which is created after everything else - gets the
 	-- same treatment without this having to know when that happened.
@@ -590,137 +611,16 @@ end
 
 -- ---------------------------------------------------------------------------
 -- moving and resizing
--- ---------------------------------------------------------------------------
-
---- Blizzard's own grip, stripped and moved to our corner.
 --
---  Its own drag scripts are left alone deliberately. Driving StartSizing by hand
---  would mean re-implementing the clamping, the minimum size and the save, and
---  Blizzard's version already persists into its own saved variables where the
---  rest of the chat settings live - so a resize survives this addon being turned
---  off, which a private copy of the number would not.
---- Tell BLIZZARD where the chat frame ended up, as well as ourselves.
---
---  ChatFrame1 is not ours. It belongs to the FCF dock, which keeps its own
---  per-character record of position and size and re-applies it on events we do
---  not all hear - and it has no idea we moved anything, because we drag it
---  directly rather than through its tab.
---
---  On a character that has been played, Blizzard's record is near enough to
---  where you had things that nothing looks wrong. On a NEW one it is the
---  default, so a chat window you have just dragged goes back to the corner a
---  few seconds later and it reads as our position not having saved. Ours had
---  saved; theirs simply disagreed and got the last word.
---
---  Written THROUGH Blizzard's own function rather than into its saved variables,
---  which is the same rule as locking a LibDBIcon button through the library: the
---  supported call knows about the parts of the record we do not.
---
---  A client without it costs us the handshake, not the drag.
-local function SaveToBlizzard(f)
-	if not f or not f.GetID then return end
-	if not _G.FCF_SavePositionAndDimensions then return end
-
-	-- NOT a docked check: ChatFrame1 is itself docked in the default layout, so
-	-- that guard would switch off the handshake in the only case it exists for.
-	-- (The old crash was Blizzard's handler on ChatFrame2's grip, fixed by not
-	-- showing those grips.) Blizzard's save does arithmetic on GetLeft and
-	-- GetBottom (FloatingChatFrame.lua:1026), so a frame with no rect yet waits.
-	if not (f:GetLeft() and f:GetBottom()) then return end
-	_G.FCF_SavePositionAndDimensions(f)
-end
-
--- ---------------------------------------------------------------------------
--- who keeps moving the chat window
---
--- Four fixes have been aimed at this and it still walks home on a new
--- character. Every one of them named a function - tell the dock, hook the
--- restore, tell the dock on the restore path too - and naming functions only
--- works if you can name them all. This one asks the frame instead, and writes
--- down the answer so the next report can name the culprit rather than the
--- symptom.
--- ---------------------------------------------------------------------------
-
---- What moved it, most recent first. Read out by `/aether chat where`.
-Chat.moves = {}
-
-local MAX_MOVES = 8
-local reanchoring = false
-
---- The anchor we believe in: what the player saved, or our own default.
-local function WantedAnchor()
-	local entry = A.Movers and A.Movers.registry and A.Movers.registry.chat
-	if not entry then return nil end
-	local saved = A.db and A.db.profile.anchors and A.db.profile.anchors.chat
-	if saved and saved.point then return saved end
-	return entry.default
-end
-
---- The first line of the call stack that names somebody we can go and look at.
---
---  Two kinds of frame get skipped, and the second one cost a round trip.
---
---  Ours, because every frame between the SetPoint and whoever asked for it is
---  this file, so reporting the top of the stack names this addon every time.
---
---  And `[C]:` frames, because the widget method itself is one: the stack from
---  inside this hook reads OUR hook, then `[C]: in function 'SetPoint'`, and only
---  THEN the Lua that called it. The first report back said "by [C]: in function
---  'SetPoint'" three times, which is the truth and tells nobody anything - it is
---  the function we hooked, not the one that called it.
-local function Culprit()
-	if type(_G.debugstack) ~= "function" then return "?" end
-	local s = _G.debugstack(2, 10, 0)
-	if type(s) ~= "string" then return "?" end
-
-	for line in s:gmatch("[^\r\n]+") do
-		local trimmed = line:gsub("^%s+", "")
-		-- By folder name, not a literal: the folder is renamed with the addon,
-		-- and a stale literal would name our own code as the culprit.
-		if not trimmed:find(A.name, 1, true)
-			and not trimmed:find("^%[C%]:") then
-			return trimmed:sub(1, 110)
-		end
-	end
-	return (s:gsub("[\r\n]+", " "):sub(1, 110))
-end
-
---- Is the window where we put it? If not, put it back and say who moved it.
-function Chat:WatchPosition(f)
-	if reanchoring or not f or f ~= _G.ChatFrame1 then return end
-
-	-- Not while the player is arranging things. Our own drag IS a SetPoint on
-	-- every frame of it, so a watcher that answers back is a window that cannot
-	-- be moved at all.
-	if A.Movers and A.Movers.unlocked then return end
-
-	local want = WantedAnchor()
-	if not want then return end
-
-	local point, rel, relPoint, x, y = f:GetPoint(1)
-	if point == want.point
-		and relPoint == (want.relPoint or want.point)
-		and rel == _G.UIParent
-		and math.abs((x or 0) - (want.x or 0)) < 0.5
-		and math.abs((y or 0) - (want.y or 0)) < 0.5 then
-		return
-	end
-
-	table.insert(self.moves, 1, {
-		by    = Culprit(),
-		point = point or "?",
-		x     = x or 0,
-		y     = y or 0,
-	})
-	for i = #self.moves, MAX_MOVES + 1, -1 do table.remove(self.moves, i) end
-
-	reanchoring = true
-	if A.Movers and A.Movers.registry.chat then A.Movers:Restore("chat") end
-	reanchoring = false
-end
-
--- ---------------------------------------------------------------------------
--- the size, which is ours to remember
+-- The main window is ours to place: the mover drags it, our grip sizes it.
+-- Edit Mode owns it too, so three rules keep us out of its way (#30), all
+-- read from EllesmereUI (EUI_Chat_Position.lua:407-500, 575-608, 740-758):
+--   * placed with the widget's own SetPointBase, never Edit Mode's override;
+--   * sized by a second anchor, never SetSize. SetSize runs the dock's
+--     OnSizeChanged inside our call; a two-point rect is sized by the layout
+--     pass, outside it;
+--   * put back on the next frame after Edit Mode places it, never inside
+--     Edit Mode's call.
 -- ---------------------------------------------------------------------------
 
 local MIN_W, MIN_H = 200, 90
@@ -731,63 +631,105 @@ local function ChatChar()
 	return A.db.char.chat
 end
 
---- Write down what the window is now, in its own units.
+--- The saved size, bounded: a saved variable can be edited by hand, and a
+--  12px chat window can't be got back from inside the game.
+function Chat:SavedSize()
+	local c = ChatChar()
+	local w, h = c and tonumber(c.w), c and tonumber(c.h)
+	if not (w and h) then return nil end
+	return math.max(MIN_W, w), math.max(MIN_H, h)
+end
+
 function Chat:SaveSize(f)
 	f = f or _G.ChatFrame1
 	local c = ChatChar()
-	if not c or not f or not f.GetWidth then return false end
+	if not c or not f then return false end
 	local w, h = f:GetWidth(), f:GetHeight()
 	if not w or not h or w < MIN_W or h < MIN_H then return false end
 	c.w, c.h = math.floor(w + 0.5), math.floor(h + 0.5)
 	return true
 end
 
---- ...and put it back.
---
---  Called after the client has finished restoring, not instead of it. Blizzard
---  applies its own saved dimensions and then the dock re-flows the window, so
---  anything we do first is overwritten by the thing we were trying to correct.
---
---  Bounded by the same minimum the grip enforces, because a saved variable is a
---  file somebody can edit and a 12px chat window is unrecoverable from inside
---  the game.
-function Chat:RestoreSize(f)
-	f = f or _G.ChatFrame1
-	local c = ChatChar()
-	if not c or not f or not f.SetSize then return false end
-	local w, h = tonumber(c.w), tonumber(c.h)
-	if not w or not h then return false end
-	w = math.max(MIN_W, w)
-	h = math.max(MIN_H, h)
-	if math.abs((f:GetWidth() or 0) - w) < 0.5
-		and math.abs((f:GetHeight() or 0) - h) < 0.5 then
-		return false                       -- already right; do not churn the dock
+--- Edit Mode sets the clamp from its own box, 32-60 past the window, which
+--  holds the window that far from every screen edge.
+function Chat:Unclamp(f)
+	if not (f and f.GetClampRectInsets) or InCombatLockdown() then return end
+	local l, r, t, b = f:GetClampRectInsets()
+	if l ~= 0 or r ~= 0 or t ~= 0 or b ~= 0 then f:SetClampRectInsets(0, 0, 0, 0) end
+end
+
+-- Where a point sits across the frame: 0 is left or bottom, 1 right or top.
+local FRAC = {
+	TOPLEFT = { 0, 1 }, TOP = { 0.5, 1 }, TOPRIGHT = { 1, 1 },
+	LEFT = { 0, 0.5 }, CENTER = { 0.5, 0.5 }, RIGHT = { 1, 0.5 },
+	BOTTOMLEFT = { 0, 0 }, BOTTOM = { 0.5, 0 }, BOTTOMRIGHT = { 1, 0 },
+}
+
+local function At(f, i, point, rel, relPoint, x, y)
+	local p, r, rp, px, py = f:GetPoint(i)
+	return p == point and r == rel and rp == relPoint
+		and math.abs((px or 0) - x) < 0.5 and math.abs((py or 0) - y) < 0.5
+end
+
+--- The mover's placer for the main window: its `point` at x, y, and the
+--  saved size as its two corners. Written only when something changed.
+local function Fit(f, point, rel, relPoint, x, y)
+	local clear = f.ClearAllPointsBase or f.ClearAllPoints
+	local place = f.SetPointBase or f.SetPoint
+	local w, h = Chat:SavedSize()
+	local fr = FRAC[point]
+	if not (w and fr) then
+		if f:GetNumPoints() == 1 and At(f, 1, point, rel, relPoint, x, y) then return end
+		clear(f)
+		place(f, point, rel, relPoint, x, y)
+		return
 	end
-	f:SetSize(w, h)
-	-- The dock has to be told, or it puts its own answer back at the next thing
-	-- that makes it think - which is the same reason the drag itself calls this.
-	if _G.FCF_DockUpdate then _G.FCF_DockUpdate() end
-	self:AnchorPanel()
+	local lx, ty = x - fr[1] * w, y + (1 - fr[2]) * h
+	local rx, by = lx + w, ty - h
+	if f:GetNumPoints() == 2 and At(f, 1, "TOPLEFT", rel, relPoint, lx, ty)
+		and At(f, 2, "BOTTOMRIGHT", rel, relPoint, rx, by) then
+		return
+	end
+	clear(f)
+	place(f, "TOPLEFT", rel, relPoint, lx, ty)
+	place(f, "BOTTOMRIGHT", rel, relPoint, rx, by)
+end
+Chat.Fit = Fit
+
+--- Where we keep the window, now.
+function Chat:Place()
+	local cf = _G.ChatFrame1
+	if not cf or not (A.Movers and A.Movers.registry.chat) then return end
+	if self._grip and self._grip._sizing then return end
+	self:Unclamp(cf)
+	A.Movers:Restore("chat")
+end
+
+--- ...and on the next frame, for the hooks: they only ask, so none of our
+--  code runs inside Edit Mode's call. Next frame is still before it draws.
+function Chat:QueuePlace()
+	local q = self._placer
+	if not q then
+		q = CreateFrame("Frame")
+		q:Hide()
+		q:SetScript("OnUpdate", function(s)
+			s:Hide()
+			if Chat.enabled then Chat:Place() end
+		end)
+		self._placer = q
+	end
+	q:Show()
+end
+
+--- A layout's size: written by Layout:Apply, then placed at once, so the
+--  glass it measures next is the new size.
+function Chat:RestoreSize()
+	self:Place()
 	return true
 end
 
---- A grip of OUR OWN, for a client that has not got one to borrow.
---
---  The first version of this leaned entirely on Blizzard's button and said so:
---  driving StartSizing by hand means owning the clamping, the minimum size and
---  the save. That reasoning was right and the premise was wrong - on this
---  client there is no button to find, in any of the four places it could be, so
---  "use Blizzard's" resolved to "there is no way to resize the chat window".
---
---  So the three things that reasoning was protecting are done explicitly:
---
---    clamping   SetResizeBounds, guarded - the call is 10.x and later, and a
---               client without it has its own bounds from the XML template
---    sizing     StartSizing / StopMovingOrSizing, which is what Blizzard's own
---               grip calls; we are not reimplementing the drag, only starting it
---    the save   FCF_SavePositionAndDimensions on release, so the new size lands
---               in Blizzard's saved variables where the rest of the chat
---               settings live and survives this addon being turned off
+--- Our own grip for the main window. Blizzard's is hidden on a docked
+--  window, and StartSizing is refused on an Edit Mode system.
 function Chat:BuildGrip(f)
 	local p = self.panel
 	if not p or self._grip then return self._grip end
@@ -810,83 +752,49 @@ function Chat:BuildGrip(f)
 	dots:SetPoint("CENTER", g, "CENTER", 0, 0)
 	g._dots = dots
 
-	-- SIZED BY HAND, not with StartSizing.
-	--
-	-- StartSizing hands the frame to the cursor and lets the client resize it,
-	-- which is what Blizzard's own grip does - and on a DOCKED window the dock
-	-- re-flows the frame immediately afterwards, so the drag did nothing you
-	-- could see. That is "I can see it now on both tabs but it does nothing".
-	--
-	-- Setting the size directly and then telling the dock about it is the way
-	-- round that: the dock is the thing that decides, so it has to be the thing
-	-- that is told.
-	--
-	-- The minimum is the file-local above, not a second copy here. The drag
-	-- clamps to it and RestoreSize clamps to it, and two numbers that have to
-	-- agree are two numbers that can stop agreeing - the failure being a saved
-	-- size the grip would refuse to produce.
-
+	-- The top-left stays put and the bottom-right anchor follows the cursor;
+	-- see the rules at the top of this section.
 	local function Drag(self2)
 		local cf = g._frame
 		if not cf or InCombatLockdown() then return self2:SetScript("OnUpdate", nil) end
-		local us = UIParent:GetEffectiveScale() or 1
 		local fs = cf:GetEffectiveScale() or 1
-		if us <= 0 or fs <= 0 then return end
+		if fs <= 0 then return end
 
 		local mx, my = GetCursorPosition()
 		mx, my = mx / fs, my / fs
-
-		-- The corner is dragged; the TOPLEFT stays where the dock put it.
 		local w = math.max(MIN_W, g._w0 + (mx - g._x0))
 		local h = math.max(MIN_H, g._h0 - (my - g._y0))
-		cf:SetSize(w, h)
-		Chat:AnchorPanel()
+		local clear = cf.ClearAllPointsBase or cf.ClearAllPoints
+		local place = cf.SetPointBase or cf.SetPoint
+		clear(cf)
+		place(cf, "TOPLEFT", UIParent, "BOTTOMLEFT", g._l0, g._t0)
+		place(cf, "BOTTOMRIGHT", UIParent, "BOTTOMLEFT", g._l0 + w, g._t0 - h)
 	end
 
 	local function Start()
 		local cf = g._frame
-		if not cf or InCombatLockdown() then return end
-		if cf.SetResizable then cf:SetResizable(true) end
+		if not cf or InCombatLockdown() or not cf:GetLeft() then return end
 		local mx, my = GetCursorPosition()
 		local fs = cf:GetEffectiveScale() or 1
 		if fs <= 0 then return end
 		g._x0, g._y0 = mx / fs, my / fs
 		g._w0, g._h0 = cf:GetWidth(), cf:GetHeight()
+		g._l0, g._t0 = cf:GetLeft(), cf:GetTop()
 		g._sizing = true
 		g:SetScript("OnUpdate", Drag)
 	end
 
+	-- The size is ours to keep (Blizzard skips the main window when it
+	-- restores sizes), and the position is saved again from the new corner.
 	local function Stop()
 		if not g._sizing then return end
 		g._sizing = nil
 		g:SetScript("OnUpdate", nil)
 		local cf = g._frame
 		if not cf then return end
-
-		-- The dock owns the layout of every window docked into it, so a size we
-		-- set behind its back lasts until the next thing that makes it think.
-		if _G.FCF_DockUpdate then _G.FCF_DockUpdate() end
-
-		-- Dimensions, not position: a docked window has no position of its own,
-		-- which is the call that was erroring. This one takes the numbers we
-		-- already have.
-		if _G.SetChatWindowSavedDimensions then
-			_G.SetChatWindowSavedDimensions(cf:GetID(), cf:GetWidth(), cf:GetHeight())
-		end
-
-		-- ...and OUR own copy, which is the one that survives.
-		--
-		-- Blizzard's record is written above and does not come back: the dock
-		-- owns the layout of every window docked into it, and on login it
-		-- re-flows ChatFrame1 to the dock's own idea of the size after the
-		-- saved dimensions have been applied. So a window you resized was the
-		-- right shape until you reloaded and the wrong shape afterwards, which
-		-- is exactly what the position did before it was hooked.
-		--
-		-- Same answer as the position, then: keep our own number and put it
-		-- back after the client has finished restoring.
 		Chat:SaveSize(cf)
-		Chat:Reskin()
+		if A.Movers.registry.chat then A.Movers:SaveTree("chat") end
+		Chat:Place()
 	end
 
 	g:SetScript("OnMouseDown", Start)
@@ -921,10 +829,9 @@ end
 --  clicking the Combat Log's ran Blizzard's handler on a docked frame and took
 --  the chat window with it.
 --
---  Our own grip has none of that trouble: it drives StartSizing on ChatFrame1,
---  which is the window the panel is drawn around, and the dock follows it.
+--  Our own grip has none of that trouble: it sizes ChatFrame1, which is the
+--  window the panel is drawn around, and the dock follows it.
 function Chat:SkinResize(f)
-	local cfg = A.Config:Module("chat")
 	-- Every other chat frame is somebody else's business. Blizzard shows or
 	-- hides their grips according to whether they are docked, and it is right.
 	if f ~= _G.ChatFrame1 then return end
@@ -932,11 +839,6 @@ function Chat:SkinResize(f)
 	local grip = self._grip or self:BuildGrip(f)
 	if not grip then return end
 	grip._frame = f
-
-	if cfg.resizable == false then
-		grip:Hide()
-		return
-	end
 
 	-- SHOW **AND** ALPHA. Kill() in this file is Hide + SetTexture(nil) +
 	-- SetAlpha(0), and a grip that comes back Shown and transparent is exactly
@@ -970,7 +872,7 @@ end
 --  Resizing the chat window is a thing you do while arranging the interface,
 --  not while reading it, and a permanent mark in the corner of a reading
 --  surface is one more thing on screen for the ninety-nine per cent of the time
---  nobody is dragging it. /aether unlock already means "I am moving things".
+--  nobody is dragging it. /lattice unlock already means "I am moving things".
 --
 --  Driven from the mover's `preview` callback, which Movers calls on unlock and
 --  on lock for exactly this - a frame that is only on screen when the UI says
@@ -978,8 +880,7 @@ end
 function Chat:ShowGrip(show)
 	local g = self._grip
 	if not g then return end
-	local cfg = A.Config:Module("chat")
-	g:SetShown(show and cfg.resizable ~= false and true or false)
+	g:SetShown(show and true or false)
 	self:GripInk(g)
 end
 
@@ -995,22 +896,13 @@ function Chat:GripInk(grip)
 	grip._dots:SetVertexColor(col[1], col[2], col[3], 0.5)
 end
 
---- Unlocking is what makes the frame movable *and* resizable, both through
---  Blizzard's own machinery, which is also what saves them. A locked chat frame
---  ignores its own resize grip and its tab drag alike, and locked is the default
---  - which is the whole reason neither worked.
---
---  Drag a tab to move it. The tabs are on screen at all times now, so there is
---  something to grab.
-function Chat:SetUnlocked(f)
-	local cfg = A.Config:Module("chat")
-	if not _G.FCF_SetLocked or not f.GetID then return end
-	_G.FCF_SetLocked(f, cfg.unlocked == false)
-	if f.SetResizable then f:SetResizable(cfg.resizable ~= false) end
-	if f.SetMovable then f:SetMovable(cfg.unlocked ~= false) end
-
-	-- FCF_SetLocked is what SHOWS Blizzard's resize button, and on a docked
-	-- window that button is broken by Blizzard's own code: its OnMouseUp calls
+--- Locking, moving and sizing are Blizzard's: Edit Mode for the main window,
+--  the tab menu for the rest. Writing them here made a closed window
+--  unmovable, and Blizzard's own restore then threw on SetUserPlaced
+--  (FloatingChatFrame.lua:1397, #30).
+function Chat:HideDockedGrip(f)
+	-- On a docked
+	-- window Blizzard's resize button is broken by its own code: its OnMouseUp calls
 	-- FCF_SavePositionAndDimensions, which does arithmetic on a saved position
 	-- a docked frame has not got. FloatingChatFrame.lua:1026, every time.
 	--
@@ -1931,7 +1823,7 @@ Chat.SenderNameFilter = SenderNameFilter
 --  `ChatTypeInfo` is keyed by name and every entry carries the numeric id the
 --  handler passes to AddMessage. If a client turns out not to have the ids, the
 --  set comes back empty and the dimming quietly does nothing rather than
---  guessing - which `/aether chat` reports rather than leaving to be noticed.
+--  guessing - which `/lattice chat` reports rather than leaving to be noticed.
 function Chat:DimIDs()
 	if self._dimIDs then return self._dimIDs end
 	local ids = {}
@@ -2110,8 +2002,10 @@ function Chat:RewriteLine(text, id)
 		text = text:gsub(pattern, "%1%2%3", 1)
 	end
 
+	-- Not an empty line: the client sends some, and wrapped in a colour one
+	-- took a whole line of height with nothing drawn in it.
 	if cfg.dimSystem ~= false and id and self:DimIDs()[id]
-		and text:sub(1, 2) ~= "|c" then
+		and text ~= "" and text:sub(1, 2) ~= "|c" then
 		text = Palette:Ink("textDim", text)
 	end
 
@@ -2310,42 +2204,17 @@ local function InstallHooks()
 	--
 	-- Chat:Reskin still restores too. That covers the reskin path, which has
 	-- other reasons to run; this covers everything else.
-	if _G.FCF_RestorePositionAndDimensions then
-		hooksecurefunc("FCF_RestorePositionAndDimensions", function(f)
-			if not live() then return end
-			if f ~= _G.ChatFrame1 then return end
-			-- The SIZE as well as the position, and for the same reason. The
-			-- client applies its own saved dimensions in the call we are hooked
-			-- to and the dock then re-flows the window to its own idea of them,
-			-- so ours has to go back afterwards or a resized window comes home
-			-- the shape it started.
-			Chat:RestoreSize(f)
-			if not (A.Movers and A.Movers.registry.chat) then return end
-			A.Movers:Restore("chat")
-		end)
-	end
-
-	-- ...AND WHATEVER ELSE IT IS, because that has now been four fixes.
-	--
-	-- Telling the dock, hooking the restore, telling the dock on the restore
-	-- path as well as the drag path: each was necessary, none was sufficient,
-	-- and the window still walks home on a new character. Every one of those
-	-- aimed at a function BY NAME, which only works if you can name them all.
-	--
-	-- So this asks the frame instead. Every way of moving a frame - the dock,
-	-- the panel manager, a reset, an addon, Blizzard's own settings - ends at
-	-- the frame's own SetPoint, so that is where the question goes: is the chat
-	-- window where we put it, and if not, WHO just moved it. Ours goes back, and
-	-- the caller is written down, because the next report should be able to name
-	-- the thing rather than describe it. `/aether chat where` reads it out, and
-	-- so does `/aether errors diag`.
-	--
-	-- Off while frames are unlocked: dragging IS a SetPoint every frame, and a
-	-- watcher that fights it is a window you cannot move.
-	if _G.ChatFrame1 and _G.ChatFrame1.SetPoint then
-		hooksecurefunc(_G.ChatFrame1, "SetPoint", function(f)
-			if live() then Chat:WatchPosition(f) end
-		end)
+	-- Edit Mode puts the main window back on its own record: at login, on a
+	-- layout change, and as its window opens and closes; and it sets the
+	-- clamp from its own box. Ours goes back a frame later. Never a hook on
+	-- SetPoint: that ran our code inside Edit Mode's apply (#30).
+	local cf1 = _G.ChatFrame1
+	for _, method in ipairs({ "ApplySystemAnchor", "UpdateClampOffsets" }) do
+		if cf1 and cf1[method] then
+			hooksecurefunc(cf1, method, function()
+				if live() then Chat:QueuePlace() end
+			end)
+		end
 	end
 
 	if _G.FCFTab_UpdateColors then
@@ -2440,10 +2309,8 @@ end
 function Chat:Reskin()
 	EachFrame(function(f) Chat:SkinFrame(f) end)
 	self:SkinAllTabs()
-	-- Blizzard restores its own idea of where the chat frame goes from several of
-	-- the functions that land us here, so ours is re-applied afterwards rather
-	-- than set once and hoped for.
-	if A.Movers and A.Movers.registry.chat then A.Movers:Restore("chat") end
+	-- Next frame: this runs inside Blizzard's chat functions.
+	self:QueuePlace()
 	self:AnchorPanel()
 	self:UpdateComposers()
 end
@@ -2566,7 +2433,7 @@ end
 
 --- What the line work actually managed to install.
 --
---  Same principle as the frame diagnostic above and as `/aether diag`: every
+--  Same principle as the frame diagnostic above and as `/lattice diag`: every
 --  one of these can fail by not being there, and a hook that quietly never runs
 --  has cost more time on this module than every other kind of bug put together.
 --  So each one is asked and answered by name.
@@ -2640,34 +2507,25 @@ function Chat:OnEnable()
 	-- would be pointless churn. `Reskin` runs from six different events.
 	self:InstallLineFilters()
 
-	-- `/aether unlock` moves everything else in this UI, so it moves this too.
-	-- Blizzard's own tab drag still works and still saves into Blizzard's saved
-	-- variables; this is the one that matches the rest of the addon, which is
-	-- what anyone would reach for first.
+	-- `/lattice unlock` moves everything else in this UI, so it moves this too,
+	-- and Edit Mode is kept off it (#30).
+	self:QuietEditMode(true)
 	A.Movers:Register("chat", _G.ChatFrame1,
 		{ point = "BOTTOMLEFT", relPoint = "BOTTOMLEFT", x = 34, y = 66 }, L.movers.name.chat,
-		{ onPlaced = SaveToBlizzard,
+		{ fit = Fit,
 		  -- Movers calls this on unlock and on lock. It exists for frames that
 		  -- are only on screen when the game says so; the grip is one that is
 		  -- only on screen when the PLAYER says so, and the hook is the same.
 		  preview = function(show) Chat:ShowGrip(show) end })
 
 	self:Reskin()
-	self:RestoreSize()
+	self:Place()
 
 	for _, e in ipairs({ "UPDATE_CHAT_WINDOWS", "UPDATE_FLOATING_CHAT_WINDOWS",
 		"PLAYER_ENTERING_WORLD" }) do
-		A:RegisterEvent(self, e, function()
-			Chat:Reskin()
-			-- Every one of these is a moment the client has just decided what
-			-- the chat windows look like, which is every moment ours can be
-			-- overwritten. FCF_RestorePositionAndDimensions is not called on
-			-- all of them - UPDATE_CHAT_WINDOWS fires on its own at login on
-			-- some clients - and RestoreSize is a no-op when the size is
-			-- already right, so asking on each costs nothing.
-			Chat:RestoreSize()
-		end)
+		A:RegisterEvent(self, e, function() Chat:Reskin() end)
 	end
+	A:RegisterEvent(self, "EDIT_MODE_LAYOUTS_UPDATED", function() Chat:QueuePlace() end)
 	for _, e in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
 		"ZONE_CHANGED_NEW_AREA" }) do
 		A:RegisterEvent(self, e, function() Chat:UpdateZone() end)
@@ -2724,6 +2582,7 @@ end
 function Chat:OnDisable()
 	A:UnregisterTicker(self)
 	A.Movers:Unregister("chat")
+	self:QuietEditMode(false)
 	self:UnregisterFader()
 	if self.panel then self.panel:Hide() end
 

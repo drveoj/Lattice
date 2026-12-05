@@ -57,7 +57,7 @@
 	will be replaced on Tuesday is how a translation project dies.
 
 	Nor a slash command, an option key or a value the command itself takes -
-	`/aether unlock`, `left`, `class`. You have to be able to type them.
+	`/lattice unlock`, `left`, `class`. You have to be able to type them.
 ----------------------------------------------------------------------------]]
 
 local ADDON, A = ...

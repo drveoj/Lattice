@@ -1027,7 +1027,7 @@ end
 --  NATIVE FIRST, LIBRARY BEHIND IT - and which of the two is actually answering
 --  has changed. This was written when Classic Era reported casts for the player
 --  and nobody else; on the current build the native events fire for other units
---  too, which /aether diag counts.
+--  too, which /lattice diag counts.
 --
 --  The fallback stays. LibClassicCasterino infers casts from the combat log -
 --  the same library ShadowedUnitFrames and Gnosis both ship - and it sees casts
@@ -1826,7 +1826,7 @@ function UF:OnEnable()
 		-- OnDisable took these away, so coming back has to put them back. This
 		-- used to live only in the first-build path below, which meant the very
 		-- first disable/enable cycle left the capsules unmovable for the rest of
-		-- the session - invisible until you happened to /aether unlock afterwards.
+		-- the session - invisible until you happened to /lattice unlock afterwards.
 		self:RegisterMovers()
 		A.Fader:Register(self.player, {})
 		A.Fader:Register(self.target, {})

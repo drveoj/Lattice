@@ -174,7 +174,7 @@ end
 
 --- Run something and collect what it would have printed to chat.
 --
---  /aether diag answers in the chat frame, which is the one place its answer
+--  /lattice diag answers in the chat frame, which is the one place its answer
 --  cannot be selected. This borrows the two ways anything here writes a line,
 --  and puts them back afterwards whatever happens.
 function Errors:Capture(fn)

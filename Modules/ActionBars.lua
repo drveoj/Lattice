@@ -1548,12 +1548,12 @@ local function GetHider()
 	return hider
 end
 
---- Frames we try to remove. Exposed so /aether diag can report on them.
+--- Frames we try to remove. Exposed so /lattice diag can report on them.
 --- Classic Era 1.15 runs the *modern* action bar system - the UIParent child
 --  list has MainActionBar, PetActionBar, PossessActionBar and an
 --  EditModeManagerFrame, not the old MainMenuBar layout. The legacy names are
 --  kept below because they still exist on some builds and cost nothing when
---  they don't; "absent" in /aether diag just means that one wasn't here.
+--  they don't; "absent" in /lattice diag just means that one wasn't here.
 AB.blizzardFrames = {
 	-- 1.15 / modern
 	"MainActionBar", "MicroMenu", "MicroMenuContainer", "BagsBar",

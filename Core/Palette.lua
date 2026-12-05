@@ -742,7 +742,7 @@ end
 --
 --  There were 203 hand-written |cff escapes in this addon and five distinct
 --  colours between them, two of which - the accent and the type - are chrome
---  and had been wrong since the day a second skin existed: every /aether line
+--  and had been wrong since the day a second skin existed: every /lattice line
 --  printed the same violet whatever skin you were on, because the hex was
 --  baked into the string.
 --

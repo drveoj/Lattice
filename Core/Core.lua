@@ -560,7 +560,7 @@ end
 --  number in Config. 1.0 is "the game's own units" - a 36-unit slot of ours the
 --  same size on screen as the game's 36-unit one - and that is the right thing
 --  to ship. This is the other thing somebody might want, reachable through
---  /aether scale fit, and it is also the only route back once the slider has
+--  /lattice scale fit, and it is also the only route back once the slider has
 --  been moved.
 --
 --  Clamped to the slider's own range so a peculiar display cannot produce a
@@ -888,7 +888,7 @@ local listeners = {}   -- event -> { [module or table] = handlerName or function
 -- that had closed itself and would not come back - with no error, because
 -- nothing was watching this loop.
 --
--- Recorded rather than swallowed: A.lastFailure is what /aether errors diag
+-- Recorded rather than swallowed: A.lastFailure is what /lattice errors diag
 -- reads and what the suite fails on, which is the difference between a pcall
 -- and a pcall worth having.
 -- ---------------------------------------------------------------------------
@@ -1095,7 +1095,7 @@ end
 --
 --  A restyle or a reconfigure runs every module, and a pcall that only prints
 --  means a broken one shows up in chat while everything carries on looking
---  fine. Recording it gives /aether diag something to report and the harness
+--  fine. Recording it gives /lattice diag something to report and the harness
 --  something to fail on - which is what it took to notice that flipping one
 --  toggle was quietly erroring inside the action bars.
 A.lastFailure = nil
@@ -1269,7 +1269,7 @@ end
 -- client starts reporting it the library stops mattering - silently, and with
 -- nobody able to say so without guessing.
 --
--- Counted rather than assumed. `/aether diag` prints both, and a session with a
+-- Counted rather than assumed. `/lattice diag` prints both, and a session with a
 -- fight in it settles the question: native above zero and the library is dead
 -- weight, library above zero and it is still the only thing that works.
 -- `only` is the one that answers it: a relayed event with no native one for the
@@ -1291,7 +1291,7 @@ function A:Greet()
 
 	A:Print(A.F(L.core.greet.loaded, A.version or "?",
 		A.Val((A.Palette and A.Palette.current) or "?")))
-	-- Bare /aether opens the settings panel, so pointing at it "for commands"
+	-- Bare /lattice opens the settings panel, so pointing at it "for commands"
 	-- sends people somewhere that does not list any.
 	A:Print(A.F(L.core.greet.commands, A.Hi("/lattice"), A.Hi("/lattice help"),
 		A.Hi("/lattice errors"), A.Gold("discord.gg/drveoj")))

@@ -207,7 +207,7 @@ end
 --- A COLLAPSED ZONE HEADER EMPTIES THIS TRACKER, and nothing said so.
 --
 --  Reported as the tracker closing itself and not opening again when clicked,
---  and /aether quests diag answered it in one line: one entry in the log, one
+--  and /lattice quests diag answered it in one line: one entry in the log, one
 --  quest, tracker holds zero, one collapsed zone. A collapsed header does not
 --  merely fold its quests on screen - it removes them from GetQuestLogTitle
 --  entirely, so the walk below sees a header and nothing else, draws no rows,

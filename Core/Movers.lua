@@ -155,9 +155,14 @@ local function MeasureBond(entry, pf)
 		x = round((cx - px) * us / fs), y = round((cy - py) * us / fs) }
 end
 
+--- A frame's own placer, from Register's `fit`, for a frame that is sized by
+--  its anchors (the chat window).
+local FIT = setmetatable({}, { __mode = "k" })
+
 --- Through the widget's own methods where Edit Mode has replaced them - see
 --  PlaceOnScreen for why.
 local function Place(f, point, rel, relPoint, x, y)
+	if FIT[f] then return FIT[f](f, point, rel, relPoint, x, y) end
 	local clear = f.ClearAllPointsBase or f.ClearAllPoints
 	local place = f.SetPointBase or f.SetPoint
 	clear(f)
@@ -691,7 +696,7 @@ local function ClearGuides()
 	-- axis snapped, so a horizontal-only snap leaves lines[1] nil and lines[2]
 	-- set - and `ipairs` stops at the hole, so the line that was actually drawn
 	-- is the one that never gets hidden. That is the purple hairline left lying
-	-- across the screen after `/aether lock`.
+	-- across the screen after `/lattice lock`.
 	for _, t in pairs(guides.lines) do t:Hide() end
 end
 
@@ -1948,6 +1953,9 @@ end
 --                          row of its module's: start when a drag begins,
 --                          over says whether the cursor (UIParent units) is
 --                          on it, finish(true) hides it.
+--    fit = fn(f, point, rel, relPoint, x, y)
+--                          places the frame instead of one SetPoint: for a
+--                          frame sized by its anchors.
 
 --- Which node an entry hangs from, from its saved record.
 --
@@ -2003,6 +2011,7 @@ function Movers:Register(name, frame, default, label, opts)
 
 	entry.defaultParent = opts and opts.parent or nil
 	ResolveParent(entry)
+	FIT[frame] = opts and opts.fit or nil
 
 	frame:SetClampedToScreen(true)
 	RestorePosition(entry)
@@ -2076,6 +2085,7 @@ function Movers:Unregister(name)
 	local entry = Movers.registry[name]
 	if not entry then return end
 	if entry.handle then entry.handle:Hide() end
+	if entry.frame then FIT[entry.frame] = nil end
 	Movers.registry[name] = nil
 	if Movers.unlocked then DrawBonds() end
 end
@@ -2209,7 +2219,7 @@ end
 --
 -- Unlocking hides nothing, but it puts a handle over everything - including the
 -- Toolbox, whose rail and drawer are exactly what you would reach for to lock
--- again. So the way back is `/aether lock` or four steps into the options
+-- again. So the way back is `/lattice lock` or four steps into the options
 -- panel, and a mode you can only leave by typing is a mode people get stuck in.
 --
 -- ITS OWN FRAME, and draggable, because it is one more thing over a screen you

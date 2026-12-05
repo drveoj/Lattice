@@ -1,7 +1,7 @@
 --[[--------------------------------------------------------------------------
 	AetherUI :: Commands
 
-	/aether — everything is reachable from chat. A proper options panel comes
+	/lattice — everything is reachable from chat. A proper options panel comes
 	later; until then this is the whole control surface, which is honestly enough
 	while the layout is still moving.
 ----------------------------------------------------------------------------]]
@@ -65,10 +65,10 @@ local function say(fmt, ...)
 	DEFAULT_CHAT_FRAME:AddMessage(select("#", ...) > 0 and string.format(fmt, ...) or fmt)
 end
 
---- Where the chat window is, where it should be, and who last argued about it.
+--- Where the chat window is, and where it should be.
 --
 --  Its own function because it is wanted in two places: on its own from
---  `/aether chat where`, and inside the diag that goes in a box you can copy
+--  `/lattice chat where`, and inside the diag that goes in a box you can copy
 --  out of - which is the one that gets pasted into a bug report.
 function A:ChatWhere()
 	local C = A:GetModule("chat")
@@ -86,18 +86,6 @@ function A:ChatWhere()
 		say("   we want   %s %s %.0f,%.0f  (%s)", tostring(want.point),
 			tostring(want.relPoint or want.point), want.x or 0, want.y or 0,
 			saved and "saved" or "default")
-	end
-
-	local moves = C.moves or {}
-	if #moves == 0 then
-		say("   nothing has moved it since login")
-		return
-	end
-
-	say("   %d move%s caught, newest first:", #moves, #moves == 1 and "" or "s")
-	for i, m in ipairs(moves) do
-		say("      %d. to %s %.0f,%.0f  by %s", i, tostring(m.point),
-			m.x or 0, m.y or 0, tostring(m.by))
 	end
 end
 
@@ -223,7 +211,7 @@ local function FindFrame(want)
 	return nil, nil, near
 end
 
---- `/aether dump <FrameName>`, into the box you can copy out of.
+--- `/lattice dump <FrameName>`, into the box you can copy out of.
 function A:DumpFrame(name)
 	name = (name or ""):gsub("%s", "")
 	if name == "" then
@@ -339,16 +327,14 @@ local function diag()
 
 	end
 
-	-- The chat window's position, and anything that has argued about it. Here
-	-- rather than only behind `/aether chat where` because this is the report
-	-- that gets pasted into a bug report, and "it jumps back" has now cost four
-	-- fixes for want of the name of whatever does it.
+	-- The chat window's position. Here as well as behind `/lattice chat where`
+	-- because this is the report that gets pasted into a bug report.
 	local Cw = A:GetModule("chat")
 	if Cw and Cw.enabled then A:ChatWhere() end
 
 	local MMd = A:GetModule("minimap")
 	if MMd then
-		-- The collected-button dump moved to `/aether toolbox`, which is where
+		-- The collected-button dump moved to `/lattice toolbox`, which is where
 		-- the launchers live now. This module only clears Blizzard's furniture.
 		if MMd.hideReport then
 			local names = {}
@@ -514,7 +500,7 @@ end
 
 handlers.config  = function(arg) A.Options:Open(arg) end
 handlers.options = handlers.config
---- `/aether preset` - the shipped arrangements of the HUD.
+--- `/lattice preset` - the shipped arrangements of the HUD.
 --
 --  `capture` is the half that matters during development: an arrangement is a
 --  design decision made by eye, in the game, at a real resolution - so the
@@ -777,7 +763,7 @@ handlers.errors = function(arg)
 		return
 	end
 
-	-- /aether diag answers into the chat frame, which is the one place its
+	-- /lattice diag answers into the chat frame, which is the one place its
 	-- answer cannot be selected. Same information, somewhere you can copy it.
 	if arg == "diag" then
 		local body = A.Errors:Capture(function()
@@ -1098,7 +1084,7 @@ handlers.health = function(arg, rest)
 	A:Print(A.F(L.cmd.health.health_bar_colour_s2, A.Val(arg)))
 end
 
---- Bars are independent, so the command surface is `/aether bar <id> <what> <n>`
+--- Bars are independent, so the command surface is `/lattice bar <id> <what> <n>`
 --  with a handful of globals that apply to all of them.
 local BAR_PROPS = {
 	buttons = { min = 1,   max = 12,  int = true },
@@ -1259,7 +1245,7 @@ handlers.bar = function(arg, rest)
 	A:Print(("bar %s %s -> %s"):format(tostring(barCfg.id), what, v))
 end
 
---- /aether tooltips
+--- /lattice tooltips
 --
 --  The diagnostic matters more here than in most modules. This one reskins
 --  frames it does not own, alongside other addons that are doing the same thing,
@@ -1431,7 +1417,7 @@ handlers.toolbox = function(arg, rest)
 	end
 end
 
---- `/aether dump <FrameName>`. The dispatcher lowers the first word, which
+--- `/lattice dump <FrameName>`. The dispatcher lowers the first word, which
 --  costs nothing here: FindFrame matches a name whatever its case.
 handlers.dump = function(arg) A:DumpFrame(arg) end
 
@@ -1807,18 +1793,15 @@ handlers.module = function(arg, rest)
 	A:Print(A.F(L.cmd.module.module_s_s, arg, rest))
 end
 
--- /lattice since the rename. /aether and /aetherui stay for one release so
--- muscle memory and old macros keep working; drop them in the one after.
+-- The key stays AETHERUI, an internal name; /lattice is the only command.
 SLASH_AETHERUI1 = "/lattice"
-SLASH_AETHERUI2 = "/aether"
-SLASH_AETHERUI3 = "/aetherui"
 
 SlashCmdList["AETHERUI"] = function(msg)
 	msg = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
 	local cmd, arg, rest = msg:match("^(%S*)%s*(%S*)%s*(.*)$")
 	cmd = (cmd or ""):lower()
 
-	-- Bare /aether opens the panel now. The commands have not gone anywhere -
+	-- Bare /lattice opens the panel now. The commands have not gone anywhere -
 	-- they are still faster for one number - but there are too many of them to
 	-- be the front door.
 	if cmd == "" then

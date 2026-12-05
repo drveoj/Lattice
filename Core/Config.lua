@@ -89,7 +89,7 @@ Config.defaults = {
 		-- one, and shipped as the default on the strength of it. 0.71 is a
 		-- taste, and a taste for one particular monitor at that.
 		--
-		-- Anyone who wants it smaller has a slider and /aether scale.
+		-- Anyone who wants it smaller has a slider and /lattice scale.
 		--
 		-- SINCE 2.0.0 a new profile is seeded from the screen instead, once,
 		-- at the fitted scale (Config:SeedScale): not a fixed number tuned to
@@ -102,7 +102,7 @@ Config.defaults = {
 		-- One line at login saying which build this is. On by default: the
 		-- point of it is that a player reporting a bug can say what they are
 		-- running without being asked, and a greeting nobody sees does not do
-		-- that. /aether greet off for anyone who keeps a quiet chat frame.
+		-- that. /lattice greet off for anyone who keeps a quiet chat frame.
 		greet       = true,
 
 		-- The options window's own animation (options handoff 7c). On, every
@@ -289,7 +289,7 @@ Config.defaults = {
 				-- report SOME of other units' casts natively - it did not
 				-- always, and this comment said it never did - but the library
 				-- catches the rest, and the rest is the majority. See
-				-- /aether diag, which counts all three numbers.
+				-- /lattice diag, which counts all three numbers.
 				showTargetCastBar = true,
 				-- WoW Forever only: the swing timer on your hairline (#27).
 				showSwing = true,
@@ -606,12 +606,8 @@ Config.defaults = {
 				-- element there is a lot of on screen at once.
 				fontDelta    = -5,
 				showZone     = true,
-				-- Unlocking is what makes the frame movable *and* resizable, both
-				-- through Blizzard's own machinery, which is also what saves them.
-				-- Locked is the client's default, and it ignores the resize grip
-				-- and the tab drag alike.
-				unlocked     = true,
-				resizable    = true,
+				-- No lock, move or size settings: the main window moves with
+				-- /lattice unlock and sizes with our grip (#30).
 				-- The scroll buttons, the resize grip and the menu buttons down
 				-- the side. The concept has none of them.
 				hideButtons  = true,
@@ -845,7 +841,7 @@ Config.defaults = {
 				-- Take the digits out for the badge and its harvest comes back
 				-- empty. There is no having this both ways - the number is either
 				-- in the line or in the disc - so the badge yields, and says so in
-				-- /aether tooltips rather than silently doing nothing.
+				-- /lattice tooltips rather than silently doing nothing.
 				--
 				-- Turn this off to keep the badge anyway. It is your tooltip.
 				deferToLevelReaders = true,
@@ -1015,7 +1011,7 @@ Config.defaults = {
 				-- and frames the floor around them.
 				--
 				-- Relative, so where it ends up depends on where the player's
-				-- camera already was. Tune it live with `/aether zen pitch N`
+				-- camera already was. Tune it live with `/lattice zen pitch N`
 				-- rather than by reloading - the client's rate for this is not
 				-- documented anywhere and 1.0 is a guess at its units.
 				--
@@ -1188,7 +1184,7 @@ local function Migrate(db)
 	-- every profile that has one has it because it was handed over, not
 	-- because anybody chose it. The three that travel with it go too.
 	--
-	-- ONLY THE EXACT OLD DEFAULTS. A player who typed /aether bar size 62 gets
+	-- ONLY THE EXACT OLD DEFAULTS. A player who typed /lattice bar size 62 gets
 	-- to keep it, which is the difference between a migration and helping
 	-- yourself to somebody's settings.
 	if m.actionbars then
