@@ -408,11 +408,13 @@ Media.textureSize = {
 -- ---------------------------------------------------------------------------
 
 Media.font = {
-	light    = FONT .. "Outfit-Light.ttf",
-	regular  = FONT .. "Outfit-Regular.ttf",
-	medium   = FONT .. "Outfit-Medium.ttf",
-	semibold = FONT .. "Outfit-SemiBold.ttf",
-	bold     = FONT .. "Outfit-Bold.ttf",
+	-- Mimir Sans: Outfit's Latin with Cyrillic, Greek, Hangul and Han merged
+	-- in, so a name in any of them draws (Media/Fonts/MimirSans-OFL.txt).
+	light    = FONT .. "MimirSans-Light.ttf",
+	regular  = FONT .. "MimirSans-Regular.ttf",
+	medium   = FONT .. "MimirSans-Medium.ttf",
+	semibold = FONT .. "MimirSans-SemiBold.ttf",
+	bold     = FONT .. "MimirSans-Bold.ttf",
 }
 
 --- Named roles, so modules never hard-code a weight/size pair.
@@ -634,6 +636,12 @@ function Media:Initialize()
 		LSM:Register(m[1], "Aether " .. m[2], Media.texture[m[3]])
 	end
 
+	LSM:Register("font", "Mimir Sans Light",    Media.font.light)
+	LSM:Register("font", "Mimir Sans",          Media.font.regular)
+	LSM:Register("font", "Mimir Sans Medium",   Media.font.medium)
+	LSM:Register("font", "Mimir Sans SemiBold", Media.font.semibold)
+	LSM:Register("font", "Mimir Sans Bold",     Media.font.bold)
+	-- The old names, kept for setups that saved them: same Latin, more letters.
 	LSM:Register("font", "Outfit Light",    Media.font.light)
 	LSM:Register("font", "Outfit",          Media.font.regular)
 	LSM:Register("font", "Outfit Medium",   Media.font.medium)

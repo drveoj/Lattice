@@ -11623,10 +11623,17 @@ do
 		.. " alpha is owned rather than merely set once")
 
 	-- font size stays Blizzard's, face is ours
+	-- Any weight in Media.font: the one place the files are named.
+	function _G.__ourFont(path)
+		for _, file in pairs(A.Media.font) do
+			if path == file then return true end
+		end
+		return false
+	end
 	check(_G.ChatFrame1.__font
 		and _G.ChatFrame1.__font[2] == C:FontSize(_G.ChatFrame1),
 		"the size is read back from Blizzard's own setting, not remembered")
-	check((_G.ChatFrame1.__font[1] or ""):find("Outfit"), "the face is ours")
+	check(_G.__ourFont(_G.ChatFrame1.__font[1]), "the face is ours")
 
 	print("== chat: it breathes with everything else ==")
 	check(A.Fader.watched[C.panel] ~= nil and A.Fader.watched[_G.ChatFrame1] ~= nil,
@@ -14696,8 +14703,8 @@ do
 	check(hk:GetJustifyH() == "LEFT", "and reads from the left")
 	local path, size, flags = hk:GetFont()
 	local d = A.Config:Module("actionbars").fontDelta or 0
-	check(tostring(path):find("Outfit%-Bold") and size == 9 + d and (flags or "") == "",
-		"in Outfit Bold at 9 (plus the bar font offset), with no outline ("
+	check(path == A.Media.font.bold and size == 9 + d and (flags or "") == "",
+		"in our bold at 9 (plus the bar font offset), with no outline ("
 		.. tostring(path) .. ", " .. tostring(size) .. ", " .. tostring(flags) .. ")")
 	local _, _, _, sa = hk:GetShadowColor()
 	check(sa == 1, "and a solid dark shadow under it (" .. tostring(sa) .. ")")
@@ -15310,7 +15317,7 @@ do
 	check(cd3:GetMinimumCountdownDuration() == 2000,
 		"but none for a cooldown of two seconds or less - a global gets no number")
 	check((cd3:GetCountdownFontString():GetFont()) == A.Media.font.bold,
-		"and they are in Outfit, the stack role's face, not the game font ("
+		"and they are in our font, the stack role's face, not the game font ("
 		.. tostring((cd3:GetCountdownFontString():GetFont())) .. ")")
 	check(bar.buttons[3].cdText == nil,
 		"an action button carries no countdown text of its own any more")
@@ -18911,17 +18918,17 @@ section("fonts: the game's own lettering, in one pass", function()
 	-- no equivalent for art, which is why borders are per-frame work and this is
 	-- not.
 	local WANT = {
-		{ "GameFontHighlight", "Outfit-Regular", 12 },
-		{ "GameFontNormal",    "Outfit-Regular", 12 },
-		{ "ZoneTextFont",      "Outfit-SemiBold", 32 },
-		{ "SubZoneTextFont",   "Outfit-SemiBold", 26 },
-		{ "ErrorFont",         "Outfit-SemiBold", 16 },
-		{ "GameFontNormalHuge","Outfit-SemiBold", 20 },
+		{ "GameFontHighlight", "regular",  12 },
+		{ "GameFontNormal",    "regular",  12 },
+		{ "ZoneTextFont",      "semibold", 32 },
+		{ "SubZoneTextFont",   "semibold", 26 },
+		{ "ErrorFont",         "semibold", 16 },
+		{ "GameFontNormalHuge","semibold", 20 },
 	}
 	local wrong = {}
 	for _, w in ipairs(WANT) do
 		local path, size = _G[w[1]]:GetFont()
-		if not tostring(path):find(w[2], 1, true) then
+		if path ~= A.Media.font[w[2]] then
 			wrong[#wrong + 1] = w[1] .. "=" .. tostring(path)
 		elseif size ~= w[3] then
 			wrong[#wrong + 1] = w[1] .. " size " .. tostring(size)
@@ -30971,7 +30978,7 @@ do
 
 	-- Dungeons and raids: friendly plates are forbidden frames there, so ours
 	-- cannot draw on them. A font family like the client's: one object per
-	-- alphabet, and only the roman one is ours to change.
+	-- alphabet, and Mimir Sans draws every one.
 	local function FontObj(file)
 		local o = { f = { file, 9, "SLUG" } }
 		function o:GetFont() return unpack(self.f) end
@@ -31002,8 +31009,8 @@ do
 	check(roman.f[1] == ours and roman.f[2] == 9 and roman.f[3] == "SLUG"
 		and _G.SystemFont_NamePlate_Outlined.members.roman.f[1] == ours,
 		"names: Blizzard's plate font is ours, at Blizzard's size and flags")
-	check(_G.SystemFont_NamePlate.members.korean.f[1] == [[Fonts\2002.TTF]],
-		"names: the other alphabets keep the client's font, which has their glyphs")
+	check(_G.SystemFont_NamePlate.members.korean.f[1] == ours,
+		"names: the other alphabets are ours too")
 	check(cv.nameplateUseClassColorForFriendlyPlayerUnitNames == "0",
 		"names: blue like everywhere else, with party class colours off")
 	npc.partyClassColors = true
@@ -34096,7 +34103,7 @@ do
 	for _, n in ipairs({ "GameTooltipHeaderText", "GameTooltipText", "GameTooltipTextSmall" }) do
 		local path, pt = _G[n]:GetFont()
 		size[n] = pt
-		check(path and path:find("Outfit"), n .. " is drawn in Outfit")
+		check(_G.__ourFont(path), n .. " is drawn in our font")
 		check(type(pt) == "number" and pt > 0, "  at a real size (" .. tostring(pt) .. ")")
 	end
 
@@ -34470,7 +34477,7 @@ do
 	check(not bar.lockColor, "and stops refusing the client's own colour")
 	check(not bar.aetherValue:IsShown(), "and our readout goes with it")
 	local path = _G.GameTooltipText:GetFont()
-	check(path and not path:find("Outfit"),
+	check(path and not _G.__ourFont(path),
 		"and the client's own tooltip face comes back (" .. tostring(path) .. ")")
 
 	A:SetModuleEnabled("tooltips", true)
@@ -34479,7 +34486,7 @@ do
 		"with the stone border off again - re-enabling has to redo what disabling"
 		.. " undid, or off-then-on is a third state neither of them describes")
 	local back = _G.GameTooltipText:GetFont()
-	check(back and back:find("Outfit"), "and Outfit back")
+	check(_G.__ourFont(back), "and ours back")
 	check(_G.GameTooltipStatusBar:GetHeight() == 7, "and the hairline back")
 end
 

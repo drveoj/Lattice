@@ -1139,12 +1139,15 @@ local function Borrow(name, value)
 	SetCVar(name, value)
 end
 
---- The roman member only: Outfit has no CJK or Cyrillic glyphs.
-local function RomanMember(family)
-	if family.GetFontObjectForAlphabet then
-		return family:GetFontObjectForAlphabet("roman") or family
+--- Every alphabet's member: Mimir Sans draws all of them.
+local ALPHABETS = { "roman", "russian", "korean", "simplifiedchinese", "traditionalchinese" }
+local function Members(family)
+	if not family.GetFontObjectForAlphabet then return { family } end
+	local list = {}
+	for _, a in ipairs(ALPHABETS) do
+		list[#list + 1] = family:GetFontObjectForAlphabet(a)
 	end
-	return family
+	return list
 end
 
 local savedFonts = {}   -- font object -> { file, size, flags } before ours
@@ -1153,15 +1156,16 @@ local function ApplyPlateFont()
 	local file = Media:FontFor("npFriendly")
 	for _, key in ipairs(PLATE_FONTS) do
 		local family = _G[key]
-		local obj = family and RomanMember(family)
-		if obj and obj.GetFont and obj.SetFont then
-			local was = savedFonts[obj]
-			if not was then
-				was = { obj:GetFont() }
-				savedFonts[obj] = was
+		for _, obj in ipairs(family and Members(family) or {}) do
+			if obj.GetFont and obj.SetFont then
+				local was = savedFonts[obj]
+				if not was then
+					was = { obj:GetFont() }
+					savedFonts[obj] = was
+				end
+				-- Their size and flags: Blizzard sizes the name per plate.
+				if was[1] then obj:SetFont(file, was[2] or 9, was[3] or "") end
 			end
-			-- Their size and flags: Blizzard sizes the name per plate.
-			if was[1] then obj:SetFont(file, was[2] or 9, was[3] or "") end
 		end
 	end
 end

@@ -22,8 +22,10 @@ AceDB-3.0, AceDBOptions-3.0, AceGUI-3.0, CallbackHandler-1.0, LibDataBroker-1.1,
 LibSharedMedia-3.0 and LibStub carry their own licenses, as does
 LibClassicCasterino. Each remains under its own terms and its own copyright.
 
-Media/Fonts/ is the Outfit typeface, under the SIL Open Font License. Its full
-text ships beside it as Media/Fonts/Outfit-OFL.txt.
+Media/Fonts/ holds the Mimir Sans and Outfit typefaces, under the SIL Open Font
+License. Mimir Sans merges Outfit, Montserrat, LINE Seed KR and Noto Sans SC.
+Each license ships beside its font as Media/Fonts/MimirSans-OFL.txt and
+Media/Fonts/Outfit-OFL.txt.
 
 World of Warcraft, its interface and its artwork are the property of Blizzard
 Entertainment. This is an unofficial addon and is not affiliated with, endorsed

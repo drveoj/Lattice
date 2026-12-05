@@ -198,8 +198,9 @@ Discord: **discord.gg/drveoj**
 
 Built by **DrVeoj**.
 
-Typeface is [Outfit](https://github.com/Outfitio/Outfit-Fonts), SIL Open Font
-Licence. Uses LibStub, Ace3, LibSharedMedia and LibClassicCasterino; licences
+Typeface is Mimir Sans, built from [Outfit](https://github.com/Outfitio/Outfit-Fonts),
+[Montserrat](https://github.com/JulietaUla/Montserrat), LINE Seed KR and Noto
+Sans SC, all SIL Open Font Licence. Uses LibStub, Ace3, LibSharedMedia and LibClassicCasterino; licences
 included.
 
 Translators welcome — contact on discord - https://discord.gg/drveoj
