@@ -2226,6 +2226,18 @@ function W.DriveFade(f)
 	end)
 end
 
+--- Cut a fade short and set the alpha outright (1 unless given).
+function W.StopFade(f, alpha)
+	if f.__aetherFading then
+		f.__aetherFading = nil
+		f:SetScript("OnUpdate", nil)
+	end
+	f:SetAlpha(alpha or 1)
+end
+
+--- How long a finished bar takes to fade: a landed swing, a completed cast.
+W.LAND_SECS = 0.25
+
 -- ---------------------------------------------------------------------------
 -- the threat alarm
 --

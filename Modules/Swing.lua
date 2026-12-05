@@ -35,8 +35,6 @@ local SPINE_OFF = 4   -- your hairline, above the centre line (UnitFrames)
 local OUT_OF_RANGE = 0.4
 local LABEL_GAP = 3   -- the label row above the off hand's line
 local PAIR_GAP = 10   -- between the main hand's label and the off hand's
-local LAND = 0.25     -- seconds a landed swing takes to fade
-
 local L = A.L
 
 local BLIZZARD = { "SwingTimerMainHandFrame", "SwingTimerOffHandFrame", "SwingTimerRangedFrame" }
@@ -105,18 +103,6 @@ local function SetTime(bar, secs)
 	end
 end
 
---- A landed swing's full line fades out under the next one, so it doesn't
---  just vanish. Its own frame: the next swing's timing is untouched.
-local function FadeTick(ghost)
-	local t = (GetTime() - ghost.start) / LAND
-	if t >= 1 then
-		ghost:SetScript("OnUpdate", nil)
-		ghost:Hide()
-		return
-	end
-	ghost:SetAlpha((1 - t) * (1 - t))
-end
-
 local function Face(bar)
 	local UF = A:GetModule("unitframes")
 	local fromRight = UF and UF.spine and UF.spine.playerRight or false
@@ -128,13 +114,15 @@ local function Face(bar)
 	end
 end
 
+--- A landed swing's full line fades out under the next one, so it doesn't
+--  just vanish. Its own frame: the next swing's timing is untouched.
 local function Land(bar)
 	local ghost = bar.ghost
 	Face(ghost)
-	ghost.start = GetTime()
-	ghost:SetAlpha(1)
+	W.StopFade(ghost)
+	ghost.__aetherWant, ghost.__aetherFadeSecs = 0, W.LAND_SECS
 	ghost:Show()
-	ghost:SetScript("OnUpdate", FadeTick)
+	W.DriveFade(ghost)
 end
 
 local function Tick(bar)
@@ -165,7 +153,7 @@ local function Stop(bar)
 	bar.mirror = nil
 	bar:SetScript("OnUpdate", nil)
 	bar:Hide()
-	bar.ghost:SetScript("OnUpdate", nil)
+	W.StopFade(bar.ghost)
 	bar.ghost:Hide()
 	SW:Layout()
 end

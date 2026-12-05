@@ -1068,13 +1068,28 @@ end
 -- should not grow a second copy of it.
 UF.CastInfo = CastInfo
 
+--- At once: a new unit, the lane switched off, an interrupt's flash.
 local function CastStop(f)
 	if not f then return end
 	f.state.active = false
+	W.StopFade(f)
 	f:SetScript("OnUpdate", nil)
 	if f.binding then f.binding:SetEnabled(false) end
 	-- An interrupt's red outlives the STOP that follows it; it hides itself.
 	if not f.flashing then f:Hide() end
+end
+
+--- A cast that finished: the lane stays as it ended and fades out (#28).
+local function CastEnd(f)
+	if not f then return end
+	if f.flashing then return CastStop(f) end
+	-- Already ended: a second STOP, or the tick got there first. Its fade runs.
+	if not f.state.active then return end
+	f.state.active = false
+	f:SetScript("OnUpdate", nil)
+	if f.binding then f.binding:SetEnabled(false) end
+	f.__aetherWant, f.__aetherFadeSecs = 0, W.LAND_SECS
+	W.DriveFade(f)
 end
 
 --- Runs per frame, not on the shared 0.1s ticker: a lane is a continuously
@@ -1085,7 +1100,11 @@ local function CastTick(f)
 	if not st.active then return end
 	local now = GetTime() * 1000
 	local span = st.endTime - st.startTime
-	if span <= 0 or now >= st.endTime then return CastStop(f) end
+	if span <= 0 then return CastStop(f) end
+	if now >= st.endTime then
+		f.bar:SetValue(st.channel and 0 or 1)
+		return CastEnd(f)
+	end
 	local done = (now - st.startTime) / span
 	f.bar:SetValue(st.channel and (1 - done) or done)
 	f.time:SetText(string.format("%.1f", (st.endTime - now) / 1000))
@@ -1168,6 +1187,7 @@ local function CastStart(f, channel)
 	st.active, st.channel = true, channel
 	f.flashing = nil
 	f.flash:Hide()
+	W.StopFade(f)
 	if UF.spine then UF:MeasureSpine() end
 
 	local c = Palette.c
@@ -1248,6 +1268,7 @@ function UF:DemoCast(which, name, secs)
 	st.active, st.channel = true, false
 	f.flashing = nil
 	f.flash:Hide()
+	W.StopFade(f)
 	if self.spine then self:MeasureSpine() end
 	f.spellName:SetText(string.upper(name or ""))
 	W.Color(f.spellName, col)
@@ -1456,7 +1477,7 @@ function UF:RegisterEvents()
 			if f and f.state.active then CastStart(f, f.state.channel) end
 		end
 		local function onStop(_, _, unit)
-			CastStop(barFor(unit))
+			CastEnd(barFor(unit))
 		end
 		local function onInterrupted(_, _, unit)
 			local f = barFor(unit)
@@ -1489,7 +1510,7 @@ function UF:RegisterEvents()
 					CastFlash(UF.targetCast)
 					CastStop(UF.targetCast)
 				else
-					CastStop(UF.targetCast)
+					CastEnd(UF.targetCast)
 				end
 			end
 			for _, e in ipairs({

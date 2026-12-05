@@ -9671,8 +9671,33 @@ else
 end
 castState = nil
 fire("UNIT_SPELLCAST_STOP", "player")
-check(not UF.cast:IsShown(), "your lane goes on stop")
-check(UF.cast:GetScript("OnUpdate") == nil, "and stops updating")
+do  -- a finished cast fades out (#28)
+	local f = UF.cast
+	check(f:IsShown() and f:GetAlpha() == 1 and not f.state.active,
+		"on stop your lane stays as it ended, to fade out")
+	local fn = f:GetScript("OnUpdate")
+	if fn then fn(f, 0.1) end
+	check(f:IsShown() and f:GetAlpha() < 1 and f:GetAlpha() > 0,
+		"it fades (" .. f:GetAlpha() .. ")")
+	castState = { name = "Frostbolt", icon = 135846, channel = false,
+		startTime = time * 1000, endTime = (time + 2.5) * 1000 }
+	fire("UNIT_SPELLCAST_START", "player")
+	check(f:IsShown() and f:GetAlpha() == 1, "a new cast mid-fade comes in at full")
+	castState = nil
+	fire("UNIT_SPELLCAST_STOP", "player")
+	-- Runs a finished lane's fade to its end: the suite has no per-frame OnUpdate.
+	function _G.__endFade(lane)
+		for _ = 1, 3 do
+			local step = lane:GetScript("OnUpdate")
+			if step then step(lane, A.Widgets.LAND_SECS) end
+		end
+	end
+	_G.__endFade(f)
+	check(not f:IsShown(), "your lane goes a quarter second after stop")
+	check(f:GetScript("OnUpdate") == nil, "and stops updating")
+	fire("UNIT_SPELLCAST_STOP", "player")
+	check(not f:IsShown(), "a second stop changes nothing")
+end
 
 do  -- a channel drains back toward its origin
 	castState = { name = "Arcane Missiles", icon = 1, channel = true,
@@ -9690,6 +9715,7 @@ do  -- a channel drains back toward its origin
 	end
 	castState = nil
 	fire("UNIT_SPELLCAST_CHANNEL_STOP", "player")
+	_G.__endFade(UF.cast)
 end
 
 do  -- an interrupt flashes red for 200ms, then goes
@@ -9718,6 +9744,7 @@ do  -- "Opening - No Text": the client's name for opening a chest, minus the not
 	castState = nil
 	fire("UNIT_SPELLCAST_STOP", "player")
 	_G.__drainTimers()
+	_G.__endFade(UF.cast)
 	check(UF.CastLabel("No Text Ward") == "NO TEXT WARD"
 		and UF.CastLabel("Opening") == "OPENING",
 		"and only the trailing note goes: a name merely containing the words keeps them")
@@ -9791,7 +9818,10 @@ do
 
 	_G.__ccCasts.target = nil
 	_G.__ccFire("UNIT_SPELLCAST_STOP", "target")
-	check(not UF.targetCast:IsShown(), "library callback stops it")
+	check(UF.targetCast:IsShown() and not UF.targetCast.state.active,
+		"library callback ends it, fading out")
+	_G.__endFade(UF.targetCast)
+	check(not UF.targetCast:IsShown(), "and then it's gone")
 
 	-- a player-unit event must never drive the target's lane and vice versa
 	_G.__ccCasts.target = { name = "Fear", icon = 1, channel = false,
@@ -9800,6 +9830,7 @@ do
 	check(not UF.cast:IsShown(), "a target cast does not leak onto your lane")
 	_G.__ccCasts.target = nil
 	_G.__ccFire("UNIT_SPELLCAST_STOP", "target")
+	_G.__endFade(UF.targetCast)
 
 	-- A cast that CANNOT be interrupted, natively reported: grey, gold hidden.
 	_G.__nativeCasts.target = { name = "Shield Wall", icon = 1, channel = false,
@@ -9815,6 +9846,7 @@ do
 	end
 	_G.__nativeCasts.target = nil
 	fire("UNIT_SPELLCAST_STOP", "target")
+	_G.__endFade(UF.targetCast)
 end
 
 print("== the focus: WoW Forever's alone ==")
@@ -9931,6 +9963,7 @@ do
 			"and a new focus already casting shows it at once")
 		_G.__nativeCasts.focus = nil
 		fire("UNIT_SPELLCAST_STOP", "focus")
+		_G.__endFade(L2)
 		check(not L2:IsShown(), "until it stops")
 
 		-- The target's two aura rows, on the focus.
@@ -16777,7 +16810,7 @@ do
 		check(SWm.host == nil, "Classic Era has no swing API, so nothing is drawn")
 	else
 		local T = Enum.PlayerSwingType
-		local function run(bar) local fn = bar:GetScript("OnUpdate") if fn then fn(bar) end end
+		local function run(bar, dt) local fn = bar:GetScript("OnUpdate") if fn then fn(bar, dt) end end
 		check(SWm.host and SWm.host:GetParent() == UFm.spine,
 			"the swing timer is drawn on the spine")
 		check(_G.SwingTimerMainHandFrame:GetAlpha() == 0 and _G.SwingTimerRangedFrame:GetAlpha() == 0,
@@ -16815,16 +16848,16 @@ do
 		check(SWm.main:IsShown() and SWm.main:GetValue() == 0 and ghost:IsShown()
 			and SWm.main:GetFrameLevel() > ghost:GetFrameLevel(),
 			"the next swing starts empty on top of the fading line")
-		tick(0.1) run(ghost)
+		tick(0.1) run(ghost, 0.1)
 		check(ghost:GetAlpha() < 1 and ghost:GetAlpha() > 0,
 			"the landed line fades (" .. ghost:GetAlpha() .. ")")
-		tick(0.2) run(ghost)
+		tick(0.2) run(ghost, 0.2) run(ghost, 0)
 		check(not ghost:IsShown() and ghost:GetScript("OnUpdate") == nil,
 			"and is gone a quarter second after landing")
 		run(SWm.main)
 		check(math.abs(SWm.main:GetValue() - 0.15) < 0.01,
 			"with the next swing's timing untouched (" .. SWm.main:GetValue() .. ")")
-		tick(2) run(SWm.main) run(ghost)
+		tick(2) run(SWm.main) run(ghost, 0.01)
 		local ghostWas = ghost:IsShown()
 		SWm:SetOn(false) SWm:SetOn(true)
 		check(ghostWas and not ghost:IsShown(), "switching off clears a fading line at once")
