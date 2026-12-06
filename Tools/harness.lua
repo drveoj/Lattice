@@ -29849,34 +29849,27 @@ do
 	A.Widgets.CloseConfirm()
 	check(not A.Widgets.ConfirmShown(), "the dialog closes")
 
-	-- #31: the client refuses the delete from a dialog's button, so here it is
-	-- not a hardware press. Delete arms; the next press deletes.
-	local function Yes()
-		local yes = A.Widgets.ConfirmBox().yes
-		_G.__hardware = false
-		yes:GetScript("OnClick")(yes, "LeftButton")
-		_G.__hardware = true
-	end
+	-- #31: the answer runs inside the click, before the dialog closes, as
+	-- Leatrix Plus does (Leatrix_Plus.lua:9188-9191).
+	local shownDuring
+	A.Widgets.Confirm({ text = "", onYes = function() shownDuring = A.Widgets.ConfirmShown() end })
+	local yes = A.Widgets.ConfirmBox().yes
+	yes:GetScript("OnClick")(yes, "LeftButton")
+	check(shownDuring == true and not A.Widgets.ConfirmShown(),
+		"the dialog's answer runs before it closes, then it closes")
+	A.Widgets.Confirm({ text = "", onYes = function()
+		A.Widgets.Confirm({ text = "and another" })
+	end })
+	yes:GetScript("OnClick")(yes, "LeftButton")
+	check(A.Widgets.ConfirmShown(), "an answer that asks again keeps its new question open")
+	A.Widgets.CloseConfirm()
+
 	CV:MakeRoom()
-	Yes()
-	check(#_G.__deleted == 0 and CV._armed ~= nil and not A.Widgets.ConfirmShown(),
-		"the dialog's Delete arms the item and deletes nothing")
-	CV:MakeRoom()
-	check(#_G.__deleted == 1 and _G.__deleted[1].id == 1183 and CV._armed == nil,
-		"and the next press deletes it")
+	yes:GetScript("OnClick")(yes, "LeftButton")
+	check(#_G.__deleted == 1 and _G.__deleted[1].id == 1183 and not A.Widgets.ConfirmShown(),
+		"the dialog's Delete deletes the item")
 	_G.__deleted = {}
 	_G.__bags[0].slots[5] = { 1183, 1 }
-	CV:MakeRoom()
-	Yes()
-	CV._armed.at = CV._armed.at - 11
-	CV:MakeRoom()
-	check(#_G.__deleted == 0 and A.Widgets.ConfirmShown(),
-		"a press after ten seconds asks again instead")
-	A.Widgets.CloseConfirm()
-	CV:MakeRoom()
-	Yes()
-	fire("PLAYER_REGEN_DISABLED")
-	check(CV._armed == nil, "and a fight disarms it")
 
 	cc.makeRoomConfirmGrey = false
 	CV:MakeRoom()
@@ -29890,6 +29883,15 @@ do
 	fire("UI_ERROR_MESSAGE", 0, _G.ERR_INV_FULL or "Inventory is full.")
 	check(A.Widgets.ConfirmShown() and #_G.__deleted == 1,
 		"bags full raises the question and deletes nothing by itself")
+	A.Widgets.CloseConfirm()
+
+	-- #35: full bags while still in combat after a kill asks when the fight ends.
+	CV._fullAt = nil
+	_G.__inCombat = true
+	fire("UI_ERROR_MESSAGE", 0, _G.ERR_INV_FULL or "Inventory is full.")
+	check(not A.Widgets.ConfirmShown(), "bags full in a fight does not ask during it")
+	_G.__inCombat = false
+	check(A.Widgets.ConfirmShown(), "and asks once the fight ends")
 	A.Widgets.CloseConfirm()
 
 	-- A slot that changed since it was listed is left alone.

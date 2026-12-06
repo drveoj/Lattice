@@ -177,25 +177,10 @@ function CV:Clear(e)
 	return what
 end
 
---- The client refuses DeleteCursorItem from a dialog's button (#31), as
---  EllesmereUI found (EllesmereUIForeverEssentials_JunkItems.lua:370). So the
---  dialog's Delete arms the item, and the next press deletes it.
-local ARM_SECS = 10
-
-function CV:Arm(e)
-	self._armed = { e = e, at = GetTime() }
-	A:Print(A.F(L.conveniences.make_room.armed, e.link))
-end
-
 --- The press: the key binding or the bag window's bin. `ask` (the full-bags
 --  prompt, which is an event and no press) always goes through the dialog.
 function CV:MakeRoom(ask)
 	if A.Widgets.ConfirmShown() then return end
-	local armed = self._armed
-	if armed and not ask then
-		self._armed = nil
-		if GetTime() - armed.at <= ARM_SECS then return self:Clear(armed.e) end
-	end
 	local e = self:RoomList()[1]
 	if not e then
 		if not ask then A:Print(L.conveniences.make_room.nothing) end
@@ -212,9 +197,7 @@ function CV:MakeRoom(ask)
 			e.count > 1 and (" x" .. e.count) or "", Coins(e.worth), self:RoomReason(e)),
 		yes = merchant and L.conveniences.make_room.sell or L.conveniences.make_room.delete,
 		no = _G.CANCEL or "Cancel", mid = L.conveniences.make_room.protect,
-		onYes = function()
-			if merchant then CV:Clear(e) else CV:Arm(e) end
-		end,
+		onYes = function() CV:Clear(e) end,
 		onMid = function()
 			CV:Protected()[e.itemID] = true
 			A:Print(A.F(L.conveniences.make_room.protected, e.link))
@@ -222,11 +205,15 @@ function CV:MakeRoom(ask)
 	})
 end
 
---- The game said the bags are full: ask, at most every ten seconds, never
---  in a fight.
+--- The game said the bags are full: ask, at most every ten seconds. In a
+--  fight, ask when it ends (#35): looting straight after a kill is often still
+--  in combat.
 function CV:OnBagsFull()
 	if not cfg().makeRoomPrompt then return end
-	if InCombatLockdown() then return end
+	if InCombatLockdown() then
+		self._askAfterFight = true
+		return
+	end
 	local now = GetTime()
 	if self._fullAt and now - self._fullAt < 10 then return end
 	self._fullAt = now
@@ -267,8 +254,6 @@ function CV:OnEnable()
 			B:SellJunk()
 		end
 	end)
-	-- A fight ends an armed delete, as in EllesmereUI.
-	A:RegisterEvent(self, "PLAYER_REGEN_DISABLED", function() CV._armed = nil end)
 	A:RegisterEvent(self, "PLAYER_REGEN_ENABLED", function()
 		if not CV._askAfterFight then return end
 		CV._askAfterFight = nil

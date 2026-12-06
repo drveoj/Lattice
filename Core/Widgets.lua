@@ -3703,17 +3703,17 @@ local function BuildConfirm()
 	box.mid = W.Command(box, { label = "" })
 	box.mid:SetPoint("BOTTOM", box, "BOTTOM", 0, 22)
 
+	-- The answer runs before the dialog closes, as Leatrix Plus does
+	-- (Leatrix_Plus.lua:9188-9191), so it is still inside the click (#31). It
+	-- closes after unless the answer opened another question.
+	local function answer(key)
+		local fn, gen = dim[key], dim.gen
+		if fn then fn() end
+		if dim.gen == gen then W.CloseConfirm() end
+	end
 	box.no:SetAction(function() W.CloseConfirm() end)
-	box.yes:SetAction(function()
-		local fn = dim.onYes
-		W.CloseConfirm()
-		if fn then fn() end
-	end)
-	box.mid:SetAction(function()
-		local fn = dim.onMid
-		W.CloseConfirm()
-		if fn then fn() end
-	end)
+	box.yes:SetAction(function() answer("onYes") end)
+	box.mid:SetAction(function() answer("onMid") end)
 
 	-- Only Escape is swallowed; anything else passes through.
 	dim:EnableKeyboard(true)
@@ -3755,6 +3755,7 @@ function W.Confirm(opts)
 	box.mid:SetShown(opts.mid ~= nil)
 	if opts.mid then box.mid:SetLabel(opts.mid) end
 	confirm.onYes, confirm.onMid = opts.onYes, opts.onMid
+	confirm.gen = (confirm.gen or 0) + 1
 
 	local textH = math.ceil(box.text:GetStringHeight() or 0)
 	box:SetSize(CONFIRM_W, math.max(CONFIRM_MIN_H, 26 + textH + 24 + W.COMMAND_H + 22))
