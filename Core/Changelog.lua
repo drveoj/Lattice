@@ -39,6 +39,14 @@ local ADDON, A = ...
 --  rather than showing yesterday's news as today's.
 A.CHANGELOG = {
 	{
+		version = "2.6.2",
+		date    = "2026-12-07",
+		lines   = {
+			"Fixed: Make room's Delete works again: the item goes as soon as you confirm.",
+			"Fixed: Make room now asks when your bags fill during a fight, as soon as the fight ends.",
+		},
+	},
+	{
 		version = "2.6.1",
 		date    = "2026-12-05",
 		lines   = {

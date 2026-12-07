@@ -1,5 +1,10 @@
 # Lattice
 
+## 2.6.2 - 2026-12-07
+
+- Fixed: Make room's Delete works again: the item goes as soon as you confirm.
+- Fixed: Make room now asks when your bags fill during a fight, as soon as the fight ends.
+
 ## 2.6.1 - 2026-12-05
 
 - Fixed: Edit Mode no longer errors when you drag the chat window. Lattice moves and sizes the chat window itself now: /lattice unlock to move it, the corner to resize it.
