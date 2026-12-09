@@ -10429,6 +10429,35 @@ do
 	fire("PLAYER_FLAGS_CHANGED", "party1")
 	check(A.Fader.state == "awake", "somebody else going away is not our business")
 
+	-- READING BACK ISSUES holds the state (Joe, 2026-12-09): browsing the rack
+	-- in zen is zen with something to read, not the interface back.
+	do
+		local reading = true
+		_G.BackIssues = { IsOpen = function() return reading end }
+		zcfg.delay = 3
+		A.Fader:Touch()
+		for i = 1, 50 do tick(0.1) end
+		check(A.Fader.state == "awake", "a page read without the mouse does not time out into zen")
+		_G.__units.player.afk = true
+		fire("PLAYER_FLAGS_CHANGED", "player")
+		check(A.Fader.state == "zen", "stepping away while reading still brings zen up")
+		k:GetScript("OnKeyDown")(k, "RIGHT")
+		A.Fader:Touch()
+		tick(0.1)
+		check(A.Fader.state == "zen", "and turning pages, keys or mouse, stays in it")
+		_G.__units.player.afk = false
+		fire("PLAYER_FLAGS_CHANGED", "player")
+		tick(0.1)
+		check(A.Fader.state == "zen", "even with the flag cleared, while the rack is open")
+		reading = false
+		tick(0.1)
+		check(A.Fader.state == "awake", "put away after all that activity, the interface comes back")
+		_G.BackIssues = nil
+		zcfg.delay = 300
+		A.Fader:Touch()
+		tick(0.1)
+	end
+
 	-- SECRET IN AN INSTANCE on Forever: counts as not away, and no error on
 	-- the fader's tick (it threw on every one, Joe 2026-11-26).
 	if _G.__flavour == "camelot" then

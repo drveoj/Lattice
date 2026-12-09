@@ -225,13 +225,6 @@ local function HardAwake(cfg)
 	-- deciding where something should go.
 	if A.Movers and A.Movers.unlocked then return true end
 
-	-- READING. A page of Back Issues is read without touching the mouse for
-	-- a minute at a time, and zen coming up behind it would be the HUD
-	-- deciding you had left while you were plainly looking at the screen.
-	-- Asked of Back Issues, if it is installed (its IsOpen: reader or rack).
-	local BI = _G.BackIssues
-	if type(BI) == "table" and type(BI.IsOpen) == "function" and BI.IsOpen() then return true end
-
 	if cfg.keepOnMouse then
 		for frame in pairs(Fader.watched) do
 			if frame:IsMouseOver() then return true end
@@ -277,6 +270,22 @@ local function Evaluate(cfg)
 	local quiet = GetTime() - lastActivity
 
 	local Z = ZenModule()
+
+	-- READING Back Issues (its IsOpen: the rack or a magazine), which draws
+	-- over zen. Reading HOLDS the state rather than waking it: browsing the
+	-- rack is mouse work, and it is zen with something to read (Joe,
+	-- 2026-12-09), not the interface back. Nor does the quiet timer bring
+	-- zen up behind a page read without touching the mouse; stepping away
+	-- (the AFK flag) still does. Closing it lets the activity count again.
+	local BI = _G.BackIssues
+	if type(BI) == "table" and type(BI.IsOpen) == "function" and BI.IsOpen() then
+		local zcfg = A.db.profile.modules.zen
+		if Z and (Fader.state == "zen" or (zcfg.onAFK ~= false and PlayerIsAFK())) then
+			return "zen"
+		end
+		return "awake"
+	end
+
 	if Z then
 		local zcfg = A.db.profile.modules.zen
 		if zcfg.onAFK ~= false and PlayerIsAFK() then return "zen" end
