@@ -117,8 +117,9 @@ Your character sits down and the camera pulls back for the view.
 ![Zen mode: the interface gone, a slow breath and a clock left behind](https://raw.githubusercontent.com/drveoj/Lattice/main/docs/screenshots/4-Zen.jpg)
 
 **I.F.E.C.** — the In-Flight Entertainment Console. If you have installed an
-Lattice Content Pack (seasonal) You will find music, stories and some 
-thoroughly disreputable gossip rags to amuse yourself while in-flight. It is timed 
+Lattice Content Pack (seasonal) You will find music and stories to listen to
+while in-flight, and, with Back Issues installed, a button that opens its
+magazine rack. It is timed 
 to your flight path and will stop automatically when you land unless you configure it 
 to keep going. 
 
