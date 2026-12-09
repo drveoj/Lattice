@@ -311,14 +311,6 @@ end
 
 local DOCK_Y = 8
 
---- Is Back Issues open (its rack or a magazine)?
-function IF:BackIssuesOpen()
-	local B = _G.BackIssues
-	if type(B) ~= "table" or type(B.IsOpen) ~= "function" then return false end
-	local ok, open = pcall(B.IsOpen)
-	return ok and open and true or false
-end
-
 function IF:SetReading(on)
 	on = on and true or false
 	local f = self.frame
@@ -387,7 +379,7 @@ function IF:Refresh()
 	local flight = Taxi and Taxi.flight
 	if not flight then return end
 
-	self:SetReading(self:BackIssuesOpen())
+	self:SetReading(A.Fader:BackIssuesOpen())
 
 	-- RE-ASSERTED, not set once. Zen drives the same UIParent alpha, and a zen
 	-- fade landing mid-flight would put the interface back over the top of us.

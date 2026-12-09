@@ -10452,6 +10452,13 @@ do
 		reading = false
 		tick(0.1)
 		check(A.Fader.state == "awake", "put away after all that activity, the interface comes back")
+		-- Its code, so an error in it is not the fader's every tick.
+		A.lastFailure = nil
+		_G.BackIssues = { IsOpen = function() error("BackIssues broke") end }
+		tick(0.1)
+		check(A.lastFailure == nil and A.Fader.state == "awake",
+			"an error in Back Issues reads as closed, without an error ("
+			.. tostring(A.lastFailure) .. ")")
 		_G.BackIssues = nil
 		zcfg.delay = 300
 		A.Fader:Touch()

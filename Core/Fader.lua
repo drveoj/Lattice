@@ -263,6 +263,15 @@ local function SoftAwake(cfg)
 	return false
 end
 
+--- Is Back Issues open (its rack or a magazine)? Its code, so guarded: this
+--  runs on every fader update, and an error would repeat every tick.
+function Fader:BackIssuesOpen()
+	local B = _G.BackIssues
+	if type(B) ~= "table" or type(B.IsOpen) ~= "function" then return false end
+	local ok, open = pcall(B.IsOpen)
+	return ok and open and true or false
+end
+
 local function Evaluate(cfg)
 	if not cfg.enabled then return "awake" end
 	if HardAwake(cfg) then return "awake" end
@@ -277,8 +286,7 @@ local function Evaluate(cfg)
 	-- 2026-12-09), not the interface back. Nor does the quiet timer bring
 	-- zen up behind a page read without touching the mouse; stepping away
 	-- (the AFK flag) still does. Closing it lets the activity count again.
-	local BI = _G.BackIssues
-	if type(BI) == "table" and type(BI.IsOpen) == "function" and BI.IsOpen() then
+	if Fader:BackIssuesOpen() then
 		local zcfg = A.db.profile.modules.zen
 		if Z and (Fader.state == "zen" or (zcfg.onAFK ~= false and PlayerIsAFK())) then
 			return "zen"
