@@ -4,7 +4,7 @@
 
 - New: The in-flight console has a Back Issues button when the Back Issues addon is installed. It opens the magazine rack, and when you land it puts the magazine away and keeps your page.
 - Changed: Magazines have moved to the Back Issues addon. The console's Gossip tab, its magazine reader and the Magazine size setting are gone.
-- Changed: Zen doesn't start while you're reading a magazine in Back Issues.
+- Changed: Back Issues stays over Zen. Browsing the rack or reading a magazine keeps you in Zen, and Zen doesn't start just because you've been reading a page for a while.
 - Fixed: The game menu and Spoken now show over the hidden interface in flight and in Zen.
 
 ## 2.6.2 - 2026-12-07

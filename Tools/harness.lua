@@ -37039,6 +37039,43 @@ section("nifec: the mini-player, on the ground", function()
 		DEFAULT_CHAT_FRAME.AddMessage = chat
 		check(closed == 1 and said and said:find("Highborne No. 1", 1, true) and said:find("3", 1, true),
 			"on landing the magazine is put away and its place said (" .. tostring(said) .. ")")
+
+		-- DOCKED WHILE YOU READ (Joe, 2026-12-09: the console sat over the rack).
+		local open, reserved = true, nil
+		_G.BackIssues.IsOpen = function() return open end
+		_G.BackIssues.Reserve = function(px) reserved = px end
+		local wasFolded = IF.collapsed
+		IF:Refresh()
+		local f = IF.frame
+		local p, rel, rp, _, y = f:GetPoint(1)
+		check(IF.reading and IF.collapsed and not f.region:IsShown(),
+			"the rack open, the console folds to its capsule")
+		check(p == "BOTTOM" and rel == IF:Top() and rp == "BOTTOM" and y and y > 0,
+			"and docks at the bottom of the screen (" .. tostring(p) .. " " .. tostring(y) .. ")")
+		local k = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+		check(type(reserved) == "number" and math.abs(reserved - (f:GetHeight() + 16) * k) < 0.5,
+			"asking Back Issues to keep that band clear (" .. tostring(reserved) .. ")")
+		check(f.play:IsShown() and not f.chevron:IsShown() and not f.library:IsShown(),
+			"with play/pause where the fold was, and no fold or library to open over the page")
+		check(f.sub:GetText():find(P.item.title, 1, true) ~= nil,
+			"and what is playing on its second line (" .. tostring(f.sub:GetText()) .. ")")
+		-- Stood in for, not pressed: a pause here is a stop, and the checks
+		-- below count what has been started since boarding.
+		local realToggle, pressed = P.Toggle, false
+		P.Toggle = function() pressed = true end
+		f.play:GetScript("OnClick")(f.play)
+		P.Toggle = realToggle
+		check(pressed, "play/pause works docked")
+		f.play:GetScript("OnEnter")(f.play)
+		check(GameTooltip:IsShown(), "and says what it does")
+		f.play:GetScript("OnLeave")(f.play)
+		open = false
+		IF:Refresh()
+		check(not IF.reading and IF.collapsed == wasFolded and reserved == 0,
+			"put away, the console unfolds as it was and gives the band back")
+		check(f.chevron:IsShown() and not f.play:IsShown(), "with its fold control back")
+		p = f:GetPoint(1)
+		check(p ~= nil, "and back at its own place")
 		_G.BackIssues = nil
 		IF:Lay()
 		check(not bf:IsShown(), "and the button goes when Back Issues does")

@@ -267,7 +267,87 @@ local function Build()
 	bi:Hide()
 	f.backissues = bi
 
+	-- PLAY OR PAUSE, docked only (IF:SetReading): where the chevron is, which
+	-- reading hides, so the programme can be stopped without unfolding a
+	-- panel over the page.
+	local play = CreateFrame("Button", nil, head)
+	play:SetSize(HIT, HIT)
+	play:SetPoint("CENTER", chev, "CENTER", 0, 0)
+	play:EnableMouse(true)
+	play.wash = W.ChromeWash(play)
+	play.glyph = play:CreateTexture(nil, "ARTWORK")
+	play.glyph:SetSize(11, 11)
+	play.glyph:SetPoint("CENTER")
+	Media:SetIcon(play.glyph, "play")
+	play:SetScript("OnClick", function()
+		local P = A.IFEC.Playback
+		if P then P:Toggle() end
+		IF:Refresh()
+	end)
+	play:SetScript("OnEnter", function(self)
+		self.wash:SetAlpha(1)
+		W.Tooltip(self, "ANCHOR_LEFT", L.console.reading.play.name, L.console.reading.play.desc)
+	end)
+	play:SetScript("OnLeave", function(self)
+		self.wash:SetAlpha(0)
+		W.HideTooltip()
+	end)
+	play:Hide()
+	f.play = play
+
 	return f
+end
+
+-- ---------------------------------------------------------------------------
+-- docked while you read
+--
+-- Back Issues' rack and reader fill most of the screen, and the console sat
+-- in the middle of the rack (Joe, 2026-12-09). While either is open in
+-- flight the console folds to its capsule, docks at the bottom of the screen
+-- and asks Back Issues to keep that band clear (BackIssues.Reserve), with a
+-- play/pause where the fold control was and the track on its second line.
+-- Put the magazine away and it unfolds back where it was.
+-- ---------------------------------------------------------------------------
+
+local DOCK_Y = 8
+
+--- Is Back Issues open (its rack or a magazine)?
+function IF:BackIssuesOpen()
+	local B = _G.BackIssues
+	if type(B) ~= "table" or type(B.IsOpen) ~= "function" then return false end
+	local ok, open = pcall(B.IsOpen)
+	return ok and open and true or false
+end
+
+function IF:SetReading(on)
+	on = on and true or false
+	local f = self.frame
+	if not f or (self.reading or false) == on then return end
+	self.reading = on or nil
+	local B = _G.BackIssues
+	local reserve = type(B) == "table" and type(B.Reserve) == "function" and B.Reserve
+
+	if on then
+		self._foldedBefore = self.collapsed
+		if self:HasRegion() then self.collapsed = true end
+		if A.IFEC.Library then A.IFEC.Library:CloseFor(f) end
+		self:Lay()
+		f:ClearAllPoints()
+		f:SetPoint("BOTTOM", self:Top(), "BOTTOM", 0, DOCK_Y)
+		if reserve then
+			-- The band in UIParent's units: the capsule at its own scale, and
+			-- the gap either side of it.
+			local k = (f:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+			pcall(reserve, (f:GetHeight() + DOCK_Y * 2) * k)
+		end
+	else
+		self.collapsed = self._foldedBefore
+		self._foldedBefore = nil
+		if not self:HasRegion() then self.collapsed = nil end
+		self:Lay()
+		A.Movers:Restore("ifec")
+		if reserve then pcall(reserve, 0) end
+	end
 end
 
 --- Is Back Issues installed and offering a host its button? The contract is
@@ -306,6 +386,8 @@ function IF:Refresh()
 
 	local flight = Taxi and Taxi.flight
 	if not flight then return end
+
+	self:SetReading(self:BackIssuesOpen())
 
 	-- RE-ASSERTED, not set once. Zen drives the same UIParent alpha, and a zen
 	-- fade landing mid-flight would put the interface back over the top of us.
@@ -346,7 +428,15 @@ function IF:Refresh()
 	if legs > 1 then
 		bits[#bits + 1] = legs .. " legs"
 	end
+	-- Docked, the folded player's one line: what is playing.
+	local P = A.IFEC.Playback
+	if self.reading and P and P.item and P.item.title then
+		bits[#bits + 1] = P.item.title
+	end
 	f.sub:SetText(table.concat(bits, "  \194\183  "))
+	if self.reading then
+		Media:SetIcon(f.play.glyph, (P and P:IsPlaying()) and "pause" or "play")
+	end
 
 	self:Fit()
 	self:UpdateJumpOff(flight)
@@ -465,14 +555,18 @@ function IF:Lay()
 	-- The control only exists while there is something to fold. It points the
 	-- way a click moves things: down to open the region below, up to fold it.
 	-- The texture is drawn pointing down.
-	f.chevron:SetShown(self:HasRegion() and true or false)
+	-- Docked while you read, the fold and the library would open a panel over
+	-- the page: play/pause stands where the fold was instead.
+	local docked = self.reading and true or false
+	f.chevron:SetShown((self:HasRegion() and not docked) and true or false)
+	f.play:SetShown((self:HasRegion() and docked) and true or false)
 	if f.chevron.glyph.SetRotation then
 		f.chevron.glyph:SetRotation(self.collapsed and 0 or math.pi)
 	end
 
 	-- SAME RULE, DIFFERENT REASON. There is a region exactly when there is
 	-- content, so this is also the test for "is there anything to pick from".
-	f.library:SetShown(self:HasRegion() and true or false)
+	f.library:SetShown((self:HasRegion() and not docked) and true or false)
 	if not self:HasRegion() and A.IFEC.Library then
 		A.IFEC.Library:CloseFor(f)
 	end
@@ -506,6 +600,7 @@ function IF:Restyle()
 	f.dial.rim:SetVertexColor(c.ifecBrass[1], c.ifecBrass[2], c.ifecBrass[3], c.ifecBrass[4])
 	f.dial.disc:SetVertexColor(c.ifecDisc[1], c.ifecDisc[2], c.ifecDisc[3])
 	f.chevron.glyph:SetVertexColor(c.textDim[1], c.textDim[2], c.textDim[3], 0.7)
+	f.play.glyph:SetVertexColor(c.text[1], c.text[2], c.text[3], 0.9)
 	f.hairline:SetColorTexture(c.glassEdge[1], c.glassEdge[2], c.glassEdge[3], 0.18)
 end
 
@@ -527,8 +622,9 @@ function IF:OnFlight(event, flight)
 		-- Refresh is what normally hides this, and Refresh returns early with no
 		-- flight - so landing left the button on screen over the minimap.
 		if self.jump then self.jump:Hide() end
-		if self.frame then self.frame:Hide() end
 		self:CloseBackIssues()
+		self:SetReading(false)
+		if self.frame then self.frame:Hide() end
 	end
 end
 
@@ -797,6 +893,7 @@ end
 function IF:OnDisable()
 	A:UnregisterTicker(self)
 	if Taxi then Taxi:Stop() end
+	self:SetReading(false)
 	self:HideInterface(false)
 	if self.frame then self.frame:Hide() end
 end

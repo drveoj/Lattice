@@ -563,6 +563,10 @@ L["console.backissues.name"] = "Back Issues"
 L["console.backissues.desc"] =
 	"Something to read on the way. Opens the magazine rack."
 L["console.backissues.kept_s_d"] = "Back Issues: put away %s at page %d."
+L["console.reading.play.name"] = "Play or pause"
+L["console.reading.play.desc"] =
+	"The programme, while you read. The whole console comes back when you put "
+		.. "the magazine away."
 L["console.jump.name"] = "Jump Off"
 L["console.jump.desc"] = "Request exit at the next flight master."
 L["console.jump.asked"] = "Exit requested"
