@@ -1,5 +1,12 @@
 # Lattice
 
+## 2.7.0 - 2026-12-09
+
+- New: The in-flight console has a Back Issues button when the Back Issues addon is installed. It opens the magazine rack, and when you land it puts the magazine away and keeps your page.
+- Changed: Magazines have moved to the Back Issues addon. The console's Gossip tab, its magazine reader and the Magazine size setting are gone.
+- Changed: Zen doesn't start while you're reading a magazine in Back Issues.
+- Fixed: The game menu and Spoken now show over the hidden interface in flight and in Zen.
+
 ## 2.6.2 - 2026-12-07
 
 - Fixed: Make room's Delete works again: the item goes as soon as you confirm.
