@@ -8391,7 +8391,7 @@ local FILES = {
 	"Modules/IFEC/Registry.lua", "Modules/IFEC/Content.lua",
 	"Modules/IFEC/Playback.lua", "Modules/IFEC/Player.lua",
 	"Modules/IFEC/Library.lua", "Modules/IFEC/Mini.lua",
-	"Modules/IFEC/Node.lua", "Modules/IFEC/Reader.lua",
+	"Modules/IFEC/Node.lua",
 }
 for _, f in ipairs(FILES) do
 	load(f)
@@ -35454,16 +35454,15 @@ section("ifec: registering content packs, several at once", function()
 	check(R:Register(nil) == false and R:Register("nonsense") == false,
 		"and something that is not a manifest at all")
 
-	-- A BULLETIN IS PAGES. It carries no audio and no segments, so the only
-	-- thing that makes one openable is having something to open - and a row in
-	-- the library that does nothing when clicked is our bug, not the pack's.
+	-- MAGAZINES ARE NOT CARRIED. They left IFEC for Back Issues in December
+	-- 2026, so a pack of nothing but gossip is refused however well formed.
 	check(R:Register(pack("Pageless", 8, 1, {
 		{ id = "g", type = "gossip", masthead = "ogler", title = "Spotted" },
-	})) == false, "a bulletin with no pages is refused")
+	})) == false, "a pack of nothing but magazines is refused")
 	check(R:Register(pack("Numbered", 9, 1, {
 		{ id = "g", type = "gossip", masthead = "ogler", title = "Spotted",
-		  pages = { 3 } },
-	})) == false, "and one whose pages are not paths")
+		  pages = { "mag\\page-01" } },
+	})) == false, "even one whose pages are in order")
 
 	-- An overlap that is not a number is compared against zero on every boundary
 	-- of every piece, which for three-second chunks is an error a second and a
@@ -35963,8 +35962,8 @@ section("ifec: playing a programme across a flight", function()
 	check(P.state == "muted", "and the state says why rather than 'playing'")
 	_G.__musicMuted = false
 
-	-- GOSSIP IS READ, NOT PLAYED. It occupies no time on the channel, so the
-	-- programme steps past it rather than sitting in silence for its duration.
+	-- MAGAZINES LEFT FOR BACK ISSUES (December 2026). An older pack still
+	-- carrying a gossip item has that item refused and the rest of it loaded.
 	R:Reset()
 	R:Register({ packId = "S01", apiVersion = 1, seasonIndex = 1, items = {
 		{ id = "news", type = "gossip", masthead = "ogler", title = "Spotted",
@@ -35972,16 +35971,21 @@ section("ifec: playing a programme across a flight", function()
 		ep("e09", "After The News", 1),
 	} })
 	local c2 = R:Catalogue()
+	check(#c2 == 1 and c2[1].type == "podcast",
+		"an older pack's gossip item is refused, and the rest of the pack loads ("
+		.. #c2 .. ")")
+	local news = c2[1]
+	-- And a table handed to Start with something unplayable in it steps past.
 	P:Stop()
-	P:Start({ c2[1], c2[2] })
+	P:Start({ { key = "S01:news", type = "gossip", title = "Spotted" }, news })
 	check(_G.__lastSound == "e09_1.ogg",
-		"a gossip item does not hold the channel (" .. tostring(_G.__lastSound) .. ")")
+		"an item with nothing to play does not hold the channel (" .. tostring(_G.__lastSound) .. ")")
 
 	-- THE END OF THE PROGRAMME with flight remaining is the state the whole of
 	-- v2 is designed around, so it is announced rather than simply stopping.
 	P:Stop()
 	heard = {}
-	P:Start({ c2[2] })
+	P:Start({ news })
 	tick(60)
 	local sawExhausted = false
 	for _, e in ipairs(heard) do if e == "exhausted" then sawExhausted = true end end
@@ -35993,7 +35997,7 @@ section("ifec: playing a programme across a flight", function()
 	-- sound of something playing. Skipping past the last item was the fast way
 	-- to see it and is how it was found.
 	P:Stop()
-	P:Start({ c2[2] })
+	P:Start({ news })
 	check(_G.__soundsPlaying() == 1, "an item is playing")
 	P:Next()
 	check(P.state == "exhausted", "skipping past the last item ends the programme")
@@ -36009,9 +36013,9 @@ section("ifec: playing a programme across a flight", function()
 	local asked = 0
 	P.refill = function()
 		asked = asked + 1
-		return asked == 1 and c2[2] or nil
+		return asked == 1 and news or nil
 	end
-	P:Start({ c2[2] })
+	P:Start({ news })
 	P:Next()
 	check(asked == 1, "the end of the queue asks for one more")
 	check(P.state == "playing", "and plays it rather than ending (" .. P.state .. ")")
@@ -36039,7 +36043,7 @@ section("ifec: playing a programme across a flight", function()
 	-- and there is no focus event to recover from - so an alt-tab mid-flight
 	-- came back to a programme that was silent with the clock still counting.
 	_G.__cvars.Sound_EnableSoundWhenGameIsInBG = "0"
-	P:Start({ c2[2] })
+	P:Start({ news })
 	check(_G.__cvars.Sound_EnableSoundWhenGameIsInBG == "1",
 		"sound in the background is held on for the flight")
 	P:Stop()
@@ -36048,7 +36052,7 @@ section("ifec: playing a programme across a flight", function()
 	check(_G.__badCVarWrites == 0,
 		"and every name written is one the client has (" .. _G.__badCVarWrites .. " bad)")
 
-	P:Start({ c2[2] })
+	P:Start({ news })
 	P.state = "stopped"                        -- a flight that ended unseen
 	check(P:Recover(), "a setting still held with nothing playing is recoverable")
 	check(_G.__cvars.Sound_EnableMusic == "1", "and recovering hands it back")
@@ -36059,7 +36063,7 @@ section("ifec: playing a programme across a flight", function()
 	-- how to stop it, and the next thing played played OVER it.
 	P:Stop()
 	_G.__cvars.Sound_EnableMusic = "1"
-	P:Start({ c2[2] })
+	P:Start({ news })
 	check(_G.__soundsPlaying() == 1, "something is playing when the reload comes")
 	-- AceDB strips the profile's defaults on logout before we stop, so the
 	-- listeners (the node reads profile.world) must not be told.
@@ -36082,7 +36086,7 @@ section("ifec: playing a programme across a flight", function()
 	-- which made the one case this most needed to cover the one case it did
 	-- nothing for: the game stayed silent, permanently, with nothing saying why.
 	P:Stop()
-	P:Start({ c2[2] })
+	P:Start({ news })
 	check(cfg.held and cfg.held.Sound_EnableMusic == "1",
 		"what was taken is written down, not only remembered")
 	P.state, P._took = "stopped", nil          -- the session that never came back
@@ -36624,11 +36628,11 @@ section("ifec: the player region, on the flight's own axis", function()
 	skipped:GetScript("OnClick")(skipped)
 	check(#P.queue == before, "and again to take it back out")
 
-	-- THE FILTERS say only what is true: three channels are declared and two are
-	-- installed, so gossip has no tab.
+	-- THE FILTERS: All and one per channel. Gossip had a fourth until
+	-- magazines left for Back Issues (December 2026).
 	check(lib.tabs[1]:IsShown() and lib.tabs[2]:IsShown() and lib.tabs[3]:IsShown(),
 		"a season of two channels gets All and one tab each")
-	check(not lib.tabs[4]:IsShown(), "and no tab for the channel nobody shipped")
+	check(lib.tabs[4] == nil, "and there is no Gossip tab any more")
 
 	lib.tabs[3]:GetScript("OnClick")(lib.tabs[3])       -- music
 	local musicOnly = 0
@@ -36847,16 +36851,13 @@ section("nifec: the mini-player, on the ground", function()
 	node.button:GetScript("OnClick")(node.button, "LeftButton")
 	mini = M.frame
 
-	-- GOSSIP IS READ, NOT PLAYED. It has no audio and no duration, so it has no
-	-- place in a running order - it used to be queued and stepped straight past,
-	-- which put a bulletin in UP NEXT as something about to happen.
+	-- THE SEASON'S MAGAZINE IS NOT CARRIED. Magazines left for Back Issues in
+	-- December 2026; the season's gossip item is refused and the rest is here.
 	do
-		local full = C:Everything()
 		local sawGossip = false
-		for _, q in ipairs(full) do if q.type == "gossip" then sawGossip = true end end
-		check(not sawGossip, "no programme ever contains a bulletin")
-		check(P:Pick({ key = "S01:g1", type = "gossip" }) == nil,
-			"and it cannot be picked into one")
+		for _, q in ipairs(C:Available()) do if q.type == "gossip" then sawGossip = true end end
+		check(not sawGossip, "the season's magazine is not in the catalogue")
+		check(#C:Available() == 3, "and its music and story are (" .. #C:Available() .. ")")
 	end
 
 	-- ONE LIBRARY, TWO HOSTS. It hangs off whatever opened it, or it is drawn at
@@ -36952,219 +36953,6 @@ section("nifec: the mini-player, on the ground", function()
 		check(math.abs(want - plain) > 0.001,
 			("and that is deeper than a control surface (%.2f against %.2f)")
 			:format(want, plain))
-
-		-- AND SO IS THE PAPER. The page is opaque, but the margin around it and
-		-- the strip under it are not, and a border you can see the world through
-		-- is a page that looks like it is floating.
-		local RDb = A.IFEC.Reader
-		RDb:Build()
-		local paper = (RDb.frame._fillColor or {})[4] or 0
-		check(math.abs(paper - want) < 0.001,
-			("the paper is too (%.2f of %.2f)"):format(paper, want))
-	end
-
-	-- THE MAGAZINE OPENS, it does not queue. You read the paper while the music
-	-- carries on, which is the whole point of it having no duration.
-	do
-		local RD = A.IFEC.Reader
-		check(RD ~= nil, "the reader loaded")
-
-		local gossip
-		for _, r in ipairs(LB.frame.rows) do
-			if r:IsShown() and r.item.type == "gossip" then gossip = r end
-		end
-		check(gossip ~= nil, "the bulletin is in the list with everything else")
-		check(gossip.meta:GetText() == "3 pages", "unread, saying how long it is ("
-			.. tostring(gossip.meta:GetText()) .. ")")
-		check(not gossip.__aetherSelected,
-			"and never drawn as something cued, because it cannot be")
-
-		local held = #P.queue
-		local wasPlaying = P.item and P.item.key
-		gossip:GetScript("OnClick")(gossip)
-		check(RD:IsOpen(), "clicking it opens the paper")
-		check(#P.queue == held, "and queues nothing (" .. #P.queue .. ")")
-		check(P.item and P.item.key == wasPlaying,
-			"with the music carrying on underneath it")
-		-- NOT HUNG OFF THE LIST, unlike the drawer itself. A page is authored at
-		-- 1024 and wants the screen; beside the Toolbox it would be mostly off
-		-- the edge of it. Outside UIParent too, so it survives the interface
-		-- being hidden at altitude.
-		check(RD.frame:GetParent() == IF:Top(),
-			"the paper is its own window, outside the interface it has to survive")
-		-- MEASURED IN PHYSICAL PIXELS, at both ends. The window is under a
-		-- parentless holder so that it survives the interface being hidden,
-		-- which means it does NOT share UIParent's scale - so asking UIParent
-		-- how big the screen is and then drawing that many units HERE is asking
-		-- one ruler and cutting with another. It hung off the top of the screen.
-		--
-		-- Swept rather than checked once, because the two directions fail at
-		-- different scales and a single scale is a coin toss between them.
-		local function px(frame)
-			local sc = frame:GetEffectiveScale() or 1
-			return (frame:GetWidth() or 0) * sc, (frame:GetHeight() or 0) * sc
-		end
-		local uiWas = UIParent:GetScale() or 1
-		local profWas = A.db.profile.scale
-		for _, uiScale in ipairs({ 0.53, 0.64, 1, 1.875 }) do
-			for _, prof in ipairs({ 0.71, 1 }) do
-				UIParent:SetScale(uiScale)
-				A.db.profile.scale = prof
-				RD:Size()
-				local w, h = px(RD.frame)
-				local sw, sh = px(UIParent)
-				check(w <= sw and h <= sh,
-					("at UI scale %s and profile %s the page fits (%.0fx%.0f of %.0fx%.0f)")
-					:format(uiScale, prof, w, h, sw, sh))
-			end
-		end
-
-		-- IT FOLLOWS THE GLOBAL SCALE, like every window of ours.
-		UIParent:SetScale(1)
-		A.db.profile.scale = 0.71
-		RD:Size()
-		check(math.abs((RD.frame:GetScale() or 1) - 0.71) < 0.001,
-			"the paper is at the profile's scale like everything else ("
-			.. tostring(RD.frame:GetScale()) .. ")")
-
-		-- AND ACTUAL SIZE STILL MEANS ACTUAL SIZE. The window shrinks with the
-		-- profile, so a page of 1024 units is 727 pixels at 0.71 - a "1:1" that
-		-- is nothing of the kind. Zoomed, the art lands one texel to one pixel.
-		RD:SetZoomed(true)
-		local pw = px(RD.frame.sheet)
-		check(math.abs(pw - 1024) < 1.5,
-			"and zoomed, one texel is one pixel whatever the scale ("
-			.. string.format("%.0f", pw) .. " of 1024)")
-		RD:SetZoomed(false)
-		A.db.profile.scale = profWas
-
-		-- BUILT AROUND THE PAGE, not around the screen. The first version asked
-		-- how much room there was and took all of it, which on a tall monitor is
-		-- a magazine filling the monitor. The page is authored at a known size,
-		-- so that is the number to start from and the screen only says no.
-		--
-		-- The rule of thumb: the whole window - page, margin and the strip under
-		-- it - fits vertically on a 1080 screen with the interface still around
-		-- it. Checked at the top of the scale range as well as the default,
-		-- because a setting that can be turned up past the screen is one that
-		-- puts the pager off the bottom of it.
-		UIParent:SetSize(1920, 1080)
-		UIParent:SetScale(1)
-		A.db.profile.scale = 1
-		for _, rs in ipairs({ 0.7, 1 }) do
-			cfg.readerScale = rs
-			RD:Size()
-			local _, hh = px(RD.frame)
-			check(hh <= 1080,
-				("at magazine size %s the window fits a 1080 screen (%.0f tall)")
-				:format(rs, hh))
-		end
-
-		-- CHECKED AWAY FROM THE DEFAULT. At 0.7 the setting and the built-in
-		-- fraction are the same number, so a reader that ignored the setting
-		-- entirely would draw exactly the right size and prove nothing.
-		for _, rs in ipairs({ 0.5, 0.7, 0.85 }) do
-			cfg.readerScale = rs
-			RD:Size()
-			check(math.abs((RD.frame.sheet:GetWidth() or 0) - 1024 * rs) < 1,
-				("the page is drawn at the fraction asked for, not at whatever"
-				.. " fits (%s -> %.0f, wanted %.0f)"):format(
-					rs, RD.frame.sheet:GetWidth() or 0, 1024 * rs))
-		end
-		cfg.readerScale = 0.7
-		RD:Size()
-		UIParent:SetSize(1365, 768)
-		UIParent:SetScale(uiWas)
-		A.db.profile.scale = profWas
-		RD:Size()
-
-		-- EVERY CONTROL IN THE STRIP IS LINE ART. The close was a typed
-		-- multiplication sign, and whether a font has U+00D7 is the font's
-		-- business - the weight it landed in drew the notdef box and then the
-		-- digits of the escape, on screen, next to the magnifier.
-		for _, b in ipairs({ RD.frame.prev, RD.frame.next,
-		                     RD.frame.zoom, RD.frame.close }) do
-			check(b.glyph ~= nil and b.glyph:GetTexture() == A.Media.icons.file,
-				"the reader's controls all come off the shared sheet")
-		end
-		-- ITS CLOSE IS HEADER CHROME (Lattice Polish Pass): the shared 28 px
-		-- target with the soft square on hover only.
-		do
-			local x = RD.frame.close
-			local rest = x.wash and x.wash:GetAlpha() == 0
-			x:GetScript("OnEnter")(x)
-			local lit = x.wash:GetAlpha() == 1
-			x:GetScript("OnLeave")(x)
-			check(x:GetWidth() == A.Widgets.CHROME_HIT and rest and lit and x.wash:GetAlpha() == 0,
-				"the reader's close is header chrome, the soft square on hover only")
-		end
-		-- WHAT THE WINDOW IS, not what is in it. It used to caption itself with
-		-- the issue's own title, which every page already carries in letters an
-		-- inch high - our chrome talking over the thing it is showing.
-		--
-		-- AND IT FOLLOWS THE MODE, because the rest of the console does. This is
-		-- the ground, so it is the Not-In-Flight one.
-		check(RD.frame.title:GetText() == "N.I.F.E.C. MEDIA READER",
-			"on the ground the window is the N.I.F.E.C. reader ("
-			.. tostring(RD.frame.title:GetText()) .. ")")
-		check(RD.frame.title:GetText() ~= gossip.item.title,
-			"and not what is in it - the page has its own masthead")
-
-		-- A PAGE IS AN IMAGE. The reader has no opinion about what is on one.
-		check(RD.frame.sheet.page:GetTexture() == gossip.item.pages[1],
-			"open at the first page (" .. tostring(RD.frame.sheet.page:GetTexture()) .. ")")
-		check(RD.frame.pager:GetText() == "1 / 3", "and says which one ("
-			.. tostring(RD.frame.pager:GetText()) .. ")")
-
-		RD:Turn(1)
-		check(RD.frame.sheet.page:GetTexture() == gossip.item.pages[2],
-			"turning goes to the next page")
-		-- A MAGAZINE IS NOT A LOOP. Turning past the back cover onto the front
-		-- again is a thing no paper does, and it is how you lose your place.
-		RD:Turn(-1) RD:Turn(-1) RD:Turn(-1)
-		check(RD.frame.pager:GetText() == "1 / 3", "and stops at the front cover")
-		RD:Turn(9)
-		check(RD.frame.pager:GetText() == "3 / 3", "and at the back one")
-
-		-- WHERE YOU GOT TO, in the same field an episode keeps its segment in.
-		LB:Paint()
-		for _, r in ipairs(LB.frame.rows) do
-			if r:IsShown() and r.item.type == "gossip" then gossip = r end
-		end
-		check(gossip.meta:GetText() == "read",
-			"reaching the back page marks it read ("
-			.. tostring(gossip.meta:GetText()) .. ")")
-
-		-- A FINISHED MAGAZINE STARTS AGAIN, or it is one you cannot re-read.
-		RD:Close()
-		RD:Open(gossip.item)
-		check(RD.frame.pager:GetText() == "1 / 3",
-			"and reopening a finished one starts at the front")
-
-		-- Part way through, it picks up where it was left - the same rule the
-		-- programme follows for a half-heard episode.
-		RD:Turn(1)
-		RD:Close()
-		RD:Open(gossip.item)
-		check(RD.frame.pager:GetText() == "2 / 3",
-			"while a half-read one opens where it was left ("
-			.. tostring(RD.frame.pager:GetText()) .. ")")
-
-		LB:Paint()
-		for _, r in ipairs(LB.frame.rows) do
-			if r:IsShown() and r.item.type == "gossip" then gossip = r end
-		end
-		check(gossip.meta:GetText() == "page 2 of 3",
-			"and the list says how far in you are ("
-			.. tostring(gossip.meta:GetText()) .. ")")
-
-		-- THE PAPER STAYS when the list goes. It came out of that list but it is
-		-- a window of its own, and reading a magazine with the Toolbox shut and
-		-- the music carrying on is the whole reason it takes no time.
-		LB:Close()
-		check(RD:IsOpen(), "shutting the list leaves the paper open")
-		RD:Close()
-		LB:SetOpen(true, mini)
 	end
 
 	-- BOARDING TAKES OVER. There is only ever one thing playing: the console
@@ -37196,20 +36984,35 @@ section("nifec: the mini-player, on the ground", function()
 
 	check(IF:HasRegion(), "boarding hangs the console's own region")
 
-	-- AND THE READER FOLLOWS THE MODE. Aboard a griffin the same window is the
-	-- IN-flight console's, which is the one place the joke would not have run.
+	-- BACK ISSUES: one button in the console's header that opens its rack,
+	-- shown only when it is installed, and the magazine put away on landing
+	-- (Joe, December 2026: "A simple button to backissues is best").
 	do
-		local RD = A.IFEC.Reader
-		local bulletin
-		for _, item in ipairs(C:Available()) do
-			if item.type == "gossip" then bulletin = item end
-		end
-		check(bulletin ~= nil, "there is a bulletin to open in the air")
-		RD:Open(bulletin)
-		check(RD.frame.title:GetText() == "I.F.E.C. MEDIA READER",
-			"in the air the same window is the I.F.E.C. reader ("
-			.. tostring(RD.frame.title:GetText()) .. ")")
-		RD:Close()
+		local bf = IF.frame.backissues
+		check(bf ~= nil and not bf:IsShown(), "without Back Issues there is no button for it")
+		local toggled, closed = 0, 0
+		_G.BackIssues = {
+			Toggle = function() toggled = toggled + 1 end,
+			Close = function() closed = closed + 1 return "Highborne No. 1", 3 end,
+			IsOpen = function() return false end,
+		}
+		IF:Lay()
+		check(bf:IsShown(), "with it installed, the button is in the header")
+		bf:GetScript("OnClick")(bf)
+		check(toggled == 1, "and clicking it opens the rack (" .. toggled .. ")")
+		bf:GetScript("OnEnter")(bf)
+		check(GameTooltip:IsShown(), "it says what it is on hover")
+		bf:GetScript("OnLeave")(bf)
+		local said
+		local chat = DEFAULT_CHAT_FRAME.AddMessage
+		DEFAULT_CHAT_FRAME.AddMessage = function(_, m) said = m end
+		IF:CloseBackIssues()
+		DEFAULT_CHAT_FRAME.AddMessage = chat
+		check(closed == 1 and said and said:find("Highborne No. 1", 1, true) and said:find("3", 1, true),
+			"on landing the magazine is put away and its place said (" .. tostring(said) .. ")")
+		_G.BackIssues = nil
+		IF:Lay()
+		check(not bf:IsShown(), "and the button goes when Back Issues does")
 	end
 	check(_G.__soundsPlaying() <= 1,
 		"and there is still only one thing playing ("

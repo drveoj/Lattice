@@ -51,7 +51,8 @@ local CHEV    = 18                     -- the fold control's glyph
 -- hover. They were 18 px glyphs with no hover. The right inset is cut by the
 -- target's overhang so the chevron's glyph stays where it was.
 local HIT     = W.CHROME_HIT
-local CHROME_R = HIT + HIT + PAD_R - (HIT - CHEV) / 2
+-- Three targets: the chevron, the library and Back Issues.
+local CHROME_R = HIT + HIT + HIT + PAD_R - (HIT - CHEV) / 2
 local DISC    = 35
 local RIM     = 2
 
@@ -234,7 +235,56 @@ local function Build()
 	lib:Hide()
 	f.library = lib
 
+	-- BACK ISSUES: something to read on the way. Magazines were IFEC's own
+	-- Gossip channel until December 2026; Back Issues reads them now, and
+	-- this is the whole of the handover - one button that opens its rack, not
+	-- a tab or a listing here (Joe: "A simple button to backissues is best,
+	-- don't try and 'integrate' as a gossip tab"). Shown only when Back Issues
+	-- is installed (IF:Lay), and in both forms: reading needs no programme.
+	-- Its windows stay drawn over the hidden interface on their own (they
+	-- ignore UIParent's alpha), so nothing here lifts them.
+	local bi = CreateFrame("Button", nil, head)
+	bi:SetSize(HIT, HIT)
+	bi:SetPoint("RIGHT", lib, "LEFT", 0, 0)
+	bi:EnableMouse(true)
+	bi.wash = W.ChromeWash(bi)
+	bi.glyph = bi:CreateTexture(nil, "ARTWORK")
+	bi.glyph:SetSize(13, 13)
+	bi.glyph:SetPoint("CENTER")
+	-- The newspaper the Gossip channel wore.
+	Media:SetIcon(bi.glyph, "gossip")
+	bi:SetScript("OnClick", function()
+		if IF:HasBackIssues() then BackIssues.Toggle() end
+	end)
+	bi:SetScript("OnEnter", function(self)
+		self.wash:SetAlpha(1)
+		W.Tooltip(self, "ANCHOR_LEFT", L.console.backissues.name, L.console.backissues.desc)
+	end)
+	bi:SetScript("OnLeave", function(self)
+		self.wash:SetAlpha(0)
+		W.HideTooltip()
+	end)
+	bi:Hide()
+	f.backissues = bi
+
 	return f
+end
+
+--- Is Back Issues installed and offering a host its button? The contract is
+--  its docs/CONTRACT.md, "For a host UI": Toggle, and Close on landing.
+function IF:HasBackIssues()
+	local B = _G.BackIssues
+	return type(B) == "table" and type(B.Toggle) == "function"
+end
+
+--- Put the magazine away on landing (Back Issues never watches flights; the
+--  console does). Close returns the title and page it kept, if one was open.
+function IF:CloseBackIssues()
+	if not self:HasBackIssues() or type(BackIssues.Close) ~= "function" then return end
+	local ok, title, page = pcall(BackIssues.Close)
+	if ok and title and page and DEFAULT_CHAT_FRAME then
+		DEFAULT_CHAT_FRAME:AddMessage(A.F(L.console.backissues.kept_s_d, title, page))
+	end
 end
 
 --- The library control lit while the drawer is open, dim while it is shut.
@@ -428,6 +478,10 @@ function IF:Lay()
 	end
 	self:PaintLibraryButton()
 
+	f.backissues:SetShown(self:HasBackIssues())
+	local c = Palette.c
+	f.backissues.glyph:SetVertexColor(c.ifecGossip[1], c.ifecGossip[2], c.ifecGossip[3], 0.85)
+
 	self:Fit()
 end
 
@@ -474,6 +528,7 @@ function IF:OnFlight(event, flight)
 		-- flight - so landing left the button on screen over the minimap.
 		if self.jump then self.jump:Hide() end
 		if self.frame then self.frame:Hide() end
+		self:CloseBackIssues()
 	end
 end
 
@@ -542,6 +597,9 @@ local function ours(frame)
 	-- client, which is not a thing to find out about during a flight.
 	for _ = 1, 12 do
 		if frame == top or A.Fader.lifted[frame] then return true end
+		-- A window that keeps itself over the hidden interface (Back Issues'
+		-- rack and reader ignore UIParent's alpha) is on screen, so it may speak.
+		if frame.IsIgnoringParentAlpha and frame:IsIgnoringParentAlpha() then return true end
 		if not frame.GetParent then return false end
 		frame = frame:GetParent()
 		if not frame then return false end

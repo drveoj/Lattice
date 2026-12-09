@@ -4,6 +4,9 @@
 ## Author: DrVeoj
 ## Version: 2.6.2
 ## SavedVariables: LatticeDB
+# Back Issues, if installed, loads first: the in-flight console has a button
+# that opens its magazine rack, shown only when it is there.
+## OptionalDeps: BackIssues
 ## X-Category: Interface Enhancements
 # THE ICON IN THE ADDON LIST. Blizzard_AddOnList reads this and prepends it to
 # the title as a 20x20 inline texture; set neither this nor IconAtlas and you
@@ -117,4 +120,3 @@ Modules\IFEC\Player.lua
 Modules\IFEC\Library.lua
 Modules\IFEC\Mini.lua
 Modules\IFEC\Node.lua
-Modules\IFEC\Reader.lua

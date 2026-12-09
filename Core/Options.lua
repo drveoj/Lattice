@@ -1174,8 +1174,6 @@ local function IFECGroup()
 			at("player")),
 		playOn = toggle(L.options.i_f_e_c.play_on.name,
 			L.options.i_f_e_c.programme_carries_into_toolbox, at("playOn")),
-		readerScale = range(L.options.i_f_e_c.reader_scale.name, L.options.i_f_e_c.reader_scale.desc, at("readerScale"), 0.4, 1, 0.05,
-			{ after = "both" }),
 		hideUI = toggle(L.options.i_f_e_c.hide_u_i.name,
 			L.options.i_f_e_c.passenger_console_stays, at("hideUI")),
 		showWindows = toggle(L.options.i_f_e_c.show_windows.name,

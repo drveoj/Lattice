@@ -3,7 +3,7 @@
     python Tools/content.py E:\\src\\veoj\\Lattice-Packs\\Lattice_IFEC_Vanilla
 
 THE CUT AUDIO IS DERIVED AND GIT-IGNORED, so a fresh clone of the packs repo
-has the manifest, the magazines and no music at all - and nothing says so:
+has the manifest and no music at all - and nothing says so:
 PlaySoundFile answers false for every segment and the console sits in its
 muted state, which on screen is a play button that does nothing. Run this
 after cloning. The Stop hook that deploys the packs checks for it too.
@@ -62,6 +62,8 @@ def copy_if_changed(src, dest):
 
 
 AUDIO_DIR = os.path.join("Media", "Audio")
+# Where a pack's magazines were, until December 2026, when they left IFEC for
+# Back Issues. Kept only so a rebuild clears the old pages out of a pack.
 MAG_DIR   = os.path.join("Media", "Magazines")
 
 # The separator the CLIENT wants, which is not os.sep: this tool has to emit
@@ -191,10 +193,8 @@ def collect_music(spec, seen_ids):
 # generation loss from re-encoding a 160k source is not the thing anybody is
 # going to notice; not being able to download it at all is.
 #
-# THE HEADROOM IS 2.2 MB, which is not much. The next pack that adds a fifth
-# magazine will not fit, and the answer then is a structural one - shipping the
-# magazines separately, or a lower "fitted" page and no 1:1 zoom - rather than
-# turning this dial down again.
+# THE HEADROOM WAS 2.2 MB. The magazines have since left the packs (December
+# 2026: Back Issues reads them), which takes the 96 MB of pages with them.
 CHUNK_Q = "4"
 
 # How much of the NEXT piece is also in this one. The pieces are crossfaded
@@ -285,89 +285,25 @@ def chunk_track(source, dest_dir, seconds, overlap=CHUNK_OVERLAP):
 
 
 # ---------------------------------------------------------------------------
-# magazines
+# magazines, gone
 # ---------------------------------------------------------------------------
 
-def collect_magazines(spec, seen_ids):
-    """Every issue under the source folder, as <publication>/<issue>/page-NN.tga.
+def clear_magazines(pack_dir):
+    """Take a pack's old magazine pages out of it.
 
-    PAGES ARE IMAGES, not copy. A magazine is laid out - masthead, columns,
-    pull-quotes, art - and rebuilding that from text in a Lua frame would be
-    writing a typesetter. One 1024 texture a page is the whole design, and the
-    reader's job shrinks to turning them.
-
-    TGA ONLY. The client reads .tga and .blp for an addon texture and nothing
-    else; the .png beside each one is the source the page was drawn from and has
-    no business being shipped.
+    Magazines were IFEC's Gossip channel until December 2026, when they left
+    for Back Issues (and the console got a button that opens it). A pack built
+    before then still has Media/Magazines; this empties it, so a rebuild ships
+    no pages nothing will read.
     """
-    source = spec.get("source")
-    if not source:
-        return []
-    if not os.path.isdir(source):
-        raise SystemExit("no such magazine folder: " + source)
-
-    titles = spec.get("titles", {})
-    issues = []
-
-    for pub in sorted(os.listdir(source)):
-        pub_dir = os.path.join(source, pub)
-        if not os.path.isdir(pub_dir):
-            continue
-
-        for issue in sorted(os.listdir(pub_dir)):
-            issue_dir = os.path.join(pub_dir, issue)
-            if not os.path.isdir(issue_dir):
-                continue
-
-            pages = sorted(n for n in os.listdir(issue_dir)
-                           if n.lower().endswith(".tga"))
-            if not pages:
-                continue
-
-            item_id = slug(issue)
-            if item_id in seen_ids:
-                raise SystemExit("two issues want the id '%s'" % item_id)
-            seen_ids.add(item_id)
-
-            issues.append({
-                "id": item_id,
-                "masthead": pub,
-                "title": titles.get(issue) or issue.replace("_", " ").title(),
-                "folder": issue,
-                "pages": pages,
-                "source": issue_dir,
-            })
-
-    return issues
-
-
-def sync_magazines(pack_dir, issues):
-    """Copy the pages in, and make the folder match what the manifest names."""
     root = os.path.join(pack_dir, MAG_DIR)
-    wanted = set()
-
-    for issue in issues:
-        dest = os.path.join(root, issue["folder"])
-        os.makedirs(dest, exist_ok=True)
-        for page in issue["pages"]:
-            wanted.add(os.path.join(issue["folder"], page))
-            if copy_if_changed(os.path.join(issue["source"], page),
-                               os.path.join(dest, page)):
-                issue.setdefault("updated", 0)
-                issue["updated"] += 1
-
     removed = []
-    if os.path.isdir(root):
-        for folder in sorted(os.listdir(root)):
-            sub = os.path.join(root, folder)
-            if not os.path.isdir(sub):
-                continue
-            for name in sorted(os.listdir(sub)):
-                if os.path.join(folder, name) not in wanted:
-                    os.remove(os.path.join(sub, name))
-                    removed.append(os.path.join(folder, name))
-            if not os.listdir(sub):
-                os.rmdir(sub)
+    if not os.path.isdir(root):
+        return removed
+    for folder, _, files in os.walk(root):
+        for name in files:
+            removed.append(os.path.relpath(os.path.join(folder, name), root))
+    shutil.rmtree(root)
     return removed
 
 
@@ -379,7 +315,7 @@ def lua_string(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def write_content(pack_dir, pack, tracks, mags):
+def write_content(pack_dir, pack, tracks):
     packId = pack["packId"]
     out = []
     w = out.append
@@ -393,7 +329,6 @@ def write_content(pack_dir, pack, tracks, mags):
     w("----------------------------------------------------------------------------]]")
     w("")
     w("local AUDIO = [[Interface\\AddOns\\%s\\Media\\Audio\\]]" % packId)
-    w("local MAGS  = [[Interface\\AddOns\\%s\\Media\\Magazines\\]]" % packId)
     w("")
     w("local manifest = {")
     w("\tpackId      = %s," % lua_string(packId))
@@ -432,21 +367,6 @@ def write_content(pack_dir, pack, tracks, mags):
         else:
             w("\t\t\tsegments = { { file = AUDIO .. %s, duration = %d } },"
               % (lua_string(t["file"]), t["duration"]))
-        w("\t\t},")
-
-    for m in mags:
-        w("\t\t{")
-        w("\t\t\tid       = %s," % lua_string(m["id"]))
-        w('\t\t\ttype     = "gossip",')
-        w("\t\t\tmasthead = %s," % lua_string(m["masthead"]))
-        w("\t\t\ttitle    = %s," % lua_string(m["title"]))
-        w("\t\t\tpages    = {")
-        for page in m["pages"]:
-            # NO EXTENSION on a texture path. The client resolves one without,
-            # and Blizzard's own paths never carry it.
-            stem = os.path.splitext(page)[0]
-            w('				MAGS .. %s,' % lua_string(m['folder'] + TEX_SEP + stem))
-        w("\t\t\t},")
         w("\t\t},")
 
     w("\t},")
@@ -662,7 +582,10 @@ def main(argv):
     # which was in version control - so the repository held a pack nobody could
     # make another one of, and the masters it came from could be lost without
     # anything noticing.
-    for key in ("music", "magazines"):
+    if pack.get("magazines"):
+        raise SystemExit("pack.json still declares magazines; they left IFEC for "
+                         "Back Issues in December 2026 - take the block out")
+    for key in ("music",):
         section = pack.get(key) or {}
         source = section.get("source")
         if source and not os.path.isabs(source):
@@ -670,10 +593,9 @@ def main(argv):
 
     seen_ids = set()
     tracks = collect_music(pack.get("music", {}), seen_ids)
-    mags   = collect_magazines(pack.get("magazines", {}), seen_ids)
 
-    removed = sync_audio(pack_dir, tracks) + sync_magazines(pack_dir, mags)
-    write_content(pack_dir, pack, tracks, mags)
+    removed = sync_audio(pack_dir, tracks) + clear_magazines(pack_dir)
+    write_content(pack_dir, pack, tracks)
     write_toc(pack_dir, pack)
     write_credits(pack_dir, pack)
 
@@ -687,15 +609,10 @@ def main(argv):
         print("  %-34s %-30s %d:%02d%s" % (t["title"], t["artist"] or "-",
                                            t["duration"] // 60, t["duration"] % 60,
                                            note))
-    for m in mags:
-        fresh = m.get("updated") or 0
-        print("  %-34s %-30s %d pages%s"
-              % (m["title"], m["masthead"], len(m["pages"]),
-                 fresh and ("  %d updated" % fresh) or ""))
     for name in removed:
         print("  removed %s" % name)
-    print("%s: %d tracks (%d:%02d of programme), %d issues"
-          % (pack["packId"], len(tracks), total // 60, total % 60, len(mags)))
+    print("%s: %d tracks (%d:%02d of programme)"
+          % (pack["packId"], len(tracks), total // 60, total % 60))
 
 
 if __name__ == "__main__":

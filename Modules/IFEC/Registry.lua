@@ -59,7 +59,10 @@ local function itemOk(item)
 	if type(item.title) ~= "string" or item.title == "" then return false end
 
 	local kind = item.type
-	if kind ~= "podcast" and kind ~= "music" and kind ~= "gossip" then return false end
+	-- Not "gossip" any more: magazines left IFEC for Back Issues in December
+	-- 2026, and an older pack's gossip items are refused here like any other
+	-- kind we do not carry, so the rest of the pack still loads.
+	if kind ~= "podcast" and kind ~= "music" then return false end
 
 	-- Optional, but not optional in its type. A number here would reach the
 	-- console as "3" beside a song name and look like our bug rather than the
@@ -70,25 +73,11 @@ local function itemOk(item)
 	-- boundary of every piece, which is an error a second and a half.
 	if item.overlap ~= nil and type(item.overlap) ~= "number" then return false end
 
-	-- GOSSIP IS PAGES. A magazine is laid out - masthead, columns, pull-quotes,
-	-- art - and rebuilding that from a string in a Lua frame would be writing a
-	-- typesetter, so an issue is one 1024 texture a page and the reader's whole
-	-- job is turning them. Refused without any, because a bulletin you cannot
-	-- open is a row in the library that does nothing.
-	if kind == "gossip" then
-		if type(item.pages) ~= "table" or #item.pages == 0 then return false end
-		for _, page in ipairs(item.pages) do
-			if type(page) ~= "string" or page == "" then return false end
-		end
-	end
-
-	-- The other two are audio and are useless without segments.
-	if kind ~= "gossip" then
-		if type(item.segments) ~= "table" or #item.segments == 0 then return false end
-		for _, seg in ipairs(item.segments) do
-			if type(seg) ~= "table" or type(seg.file) ~= "string" then return false end
-			if type(seg.duration) ~= "number" or seg.duration <= 0 then return false end
-		end
+	-- Both are audio and are useless without segments.
+	if type(item.segments) ~= "table" or #item.segments == 0 then return false end
+	for _, seg in ipairs(item.segments) do
+		if type(seg) ~= "table" or type(seg.file) ~= "string" then return false end
+		if type(seg.duration) ~= "number" or seg.duration <= 0 then return false end
 	end
 
 	return true

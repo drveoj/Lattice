@@ -15,7 +15,7 @@
 	console and the player region, and neither has heard of it. The flight timer
 	works with this file absent.
 
-	FRAME REUSE, not a frame per item. Five seasons of episodes and gossip is
+	FRAME REUSE, not a frame per item. Five seasons of episodes and music is
 	comfortably a hundred entries, and building a hundred frames when the drawer
 	opens is a hitch at exactly the wrong moment.
 ----------------------------------------------------------------------------]]
@@ -47,19 +47,19 @@ local HEAD_H  = 20             -- a season heading
 local TAB_H   = 22
 local SCROLL_STEP = ROW_H * 2
 
--- The three channels, in the design's order. `word` is what the filter says;
+-- The two channels, in the design's order. `word` is what the filter says;
 -- the glyph is the same one the now-playing row uses, so a row and its filter
--- are unmistakably the same kind of thing.
+-- are unmistakably the same kind of thing. Magazines were a third, Gossip,
+-- until December 2026: Back Issues reads them now, and the console's header
+-- has a button that opens it (Console.lua).
 local KINDS = {
 	{ key = "podcast", word = "Stories" },
 	{ key = "music",   word = "Music" },
-	{ key = "gossip",  word = "Gossip" },
 }
 
 local function tintFor(kind)
 	local c = Palette.c
 	if kind == "music"  then return c.ifecMusic end
-	if kind == "gossip" then return c.ifecGossip end
 	return c.ifecPodcast
 end
 
@@ -166,7 +166,7 @@ function Library:Build(host)
 	f.rail:SetHeight(TAB_H)
 
 	f.tabs = {}
-	for i, kind in ipairs({ "all", "podcast", "music", "gossip" }) do
+	for i, kind in ipairs({ "all", "podcast", "music" }) do
 		local t = BuildTab(f, kind, f.rail)
 		if i == 1 then
 			t:SetPoint("BOTTOMLEFT", f.rail, "BOTTOMLEFT", 0, 0)
@@ -209,17 +209,6 @@ end
 --  MEANS here, which includes starting something when nothing is playing.
 function Library:Toggle(item)
 	if not Playback then return false end
-
-	-- GOSSIP IS READ, NOT PLAYED. It has no audio and no duration, so it never
-	-- enters a running order - it opens beside the list instead, and the music
-	-- carries on underneath it, which is the entire point of the thing.
-	if item and item.type == "gossip" then
-		local Reader = A.IFEC.Reader
-		if not Reader then return false end
-		Reader:Open(item)
-		self:Paint()
-		return true
-	end
 
 	local did = Playback:Pick(item)
 	if not did then return false end
@@ -412,23 +401,7 @@ function Library:Paint()
 				local progress = Content and Content:Progress(item.key)
 				local playing = item.key == nowKey
 
-				if item.type == "gossip" then
-					-- Read, not played. It has no place in a running order and no
-					-- duration to put here; what it has is how far through it you
-					-- are, which is the same fact an episode keeps and is kept in
-					-- the same field.
-					local pages = #(item.pages or {})
-					local read = progress and progress.complete
-					local at = progress and progress.segment or 0
-					if read then
-						row.meta:SetText(L.library.paint.read)
-					elseif at > 0 then
-						row.meta:SetText(A.F(L.library.paint.page_d_d, at, pages))
-					else
-						row.meta:SetText(A.F(L.library.paint.d_pages, pages))
-					end
-					W.Color(row.meta, read and c.textFaint or tint)
-				elseif playing then
+				if playing then
 					row.meta:SetText(L.library.paint.playing)
 					W.Color(row.meta, tint)
 				elseif ahead then
@@ -443,10 +416,8 @@ function Library:Paint()
 				end
 
 				-- COMING UP IS THE SELECTED STATE, drawn filled - the same signal a
-				-- selected tab makes, said once in SetButtonState. Gossip is never
-				-- selected: it is a thing you open, not a thing you cue.
-				row.__aetherSelected = (item.type ~= "gossip"
-					and (ahead ~= nil or playing)) or nil
+				-- selected tab makes, said once in SetButtonState.
+				row.__aetherSelected = (ahead ~= nil or playing) or nil
 				W.SetButtonState(row, row.__aetherSelected, false)
 				if not row.__aetherSelected then W.Color(row.title, c.text) end
 				row:Show()
@@ -581,10 +552,6 @@ function Library:ToggleOpen(host)
 end
 
 --- Shut it and forget the filter. Called when whatever opened it goes away.
---- THE PAPER STAYS. It came out of this list, but it is a window of its own
---  now rather than a panel hanging off one - and reading a magazine while the
---  Toolbox is shut and the music carries on is the whole reason it takes no
---  time. It was closed with the list while it was still a panel beside it.
 function Library:Close()
 	self.filter = "all"
 	if self.frame then self.frame:Hide() end

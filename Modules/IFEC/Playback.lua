@@ -483,13 +483,12 @@ function Playback:PlayAt(n)
 	self.at   = n
 	self.item = item
 
-	-- A BACKSTOP THAT SHOULD NEVER FIRE. Gossip is read rather than played and
-	-- no longer enters a queue at all - content selection leaves it out, Pick
-	-- refuses it and the library opens it instead. This stays because a queue is
-	-- a table anybody can hand us, and the alternative to stepping past a
-	-- bulletin is four minutes of silence with the console saying it is playing.
-	if item.type == "gossip" then
-		announce("reading", item)
+	-- A BACKSTOP THAT SHOULD NEVER FIRE. The registry refuses anything without
+	-- segments, but a queue is a table anybody can hand us, and the alternative
+	-- to stepping past a thing with nothing to play is minutes of silence with
+	-- the console saying it is playing. (It caught magazines, until December
+	-- 2026, when they left IFEC for Back Issues.)
+	if type(item.segments) ~= "table" or #item.segments == 0 then
 		return self:Next()
 	end
 
@@ -632,11 +631,8 @@ end
 --  after a skip. Appending a second copy is right and not a bug: a queue is a
 --  running order, and the same track twice in an evening is a normal thing to
 --  ask for.
---
---  GOSSIP IS NOT QUEUED. It is read, not played, so it never enters a running
---  order at all - the library opens it instead.
 function Playback:Pick(item)
-	if not item or item.type == "gossip" then return nil end
+	if not item then return nil end
 	self.queue = self.queue or {}
 
 	local at = self:Ahead(item)

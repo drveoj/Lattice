@@ -47,7 +47,6 @@ local BAR_TOP   = PAD_T + ROW_H + 12
 local function tintFor(kind)
 	local c = Palette.c
 	if kind == "music"  then return c.ifecMusic end
-	if kind == "gossip" then return c.ifecGossip end
 	return c.ifecPodcast
 end
 

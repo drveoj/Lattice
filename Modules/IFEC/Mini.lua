@@ -47,7 +47,6 @@ Mini.HEIGHT = PAD_Y + ROW_H + 8 + BAR_H + 10 + TOGGLE + PAD_Y
 local function tintFor(kind)
 	local c = Palette.c
 	if kind == "music"  then return c.ifecMusic end
-	if kind == "gossip" then return c.ifecGossip end
 	return c.ifecPodcast
 end
 

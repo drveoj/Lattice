@@ -520,13 +520,10 @@ L["layout.window.title"] = "Layout"
 
 L["library.build.library"] = "LIBRARY"
 
-L["library.paint.d_pages"] = "%d pages"
 L["library.paint.heard_s"] = "heard  \194\183  %s"
 L["library.paint.nothing_kind_season"] = "Nothing of that kind this season."
-L["library.paint.page_d_d"] = "page %d of %d"
 L["library.paint.playing"] = "playing"
 L["library.paint.queued"] = "queued"
-L["library.paint.read"] = "read"
 
 -- mail --------------------------------------------------------------------
 
@@ -562,6 +559,10 @@ L["console.library.name"] = "Library"
 L["console.library.desc"] =
 	"Everything in season. Click a row to add it to the programme, or to "
 		.. "take it back out."
+L["console.backissues.name"] = "Back Issues"
+L["console.backissues.desc"] =
+	"Something to read on the way. Opens the magazine rack."
+L["console.backissues.kept_s_d"] = "Back Issues: put away %s at page %d."
 L["console.jump.name"] = "Jump Off"
 L["console.jump.desc"] = "Request exit at the next flight master."
 L["console.jump.asked"] = "Exit requested"
@@ -573,11 +574,6 @@ L["console.jump.asked_desc"] =
 L["content.none_installed"] = "No content installed"
 L["content.refused"] = "A content pack was refused  \194\183  %s"
 L["content.out_of_season"] = "Nothing in season right now"
-
--- reader ------------------------------------------------------------------
-
-L["reader.title_air"] = "I.F.E.C. MEDIA READER"
-L["reader.title_ground"] = "N.I.F.E.C. MEDIA READER"
 
 -- registry ----------------------------------------------------------------
 -- Why a content pack was refused, as the settings page prints it.
@@ -1286,10 +1282,6 @@ L["options.i_f_e_c.player.name"] = "Play a programme in flight"
 L["options.i_f_e_c.programme_carries_into_toolbox"] =
 	"The programme carries on into the Toolbox's N.I.F.E.C. instead of "
 		.. "stopping with the flight."
-L["options.i_f_e_c.reader_scale.desc"] =
-	"How much of a page to draw, against the 1024 it is drawn at. The "
-		.. "magnifier still goes to actual size whatever this says."
-L["options.i_f_e_c.reader_scale.name"] = "Magazine size"
 L["options.i_f_e_c.scale.desc"] =
 	"On top of the interface scale, like the action bars have their "
 		.. "own."
