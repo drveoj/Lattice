@@ -438,11 +438,16 @@ def write_toc(pack_dir, pack):
     # project over there - they are separate addons with separate folders - so
     # the id belongs in pack.json beside the rest of the pack's identity rather
     # than anywhere in here.
-    if pack.get("curseProjectId"):
-        lines += [
-            "# The CurseForge project. The packager needs this to upload at all.",
-            "## X-Curse-Project-ID: %s" % pack["curseProjectId"],
-        ]
+    # The same goes for Wago and WoWInterface. The packager uploads to each site
+    # named here, and to none that isn't.
+    sites = [("curseProjectId", "X-Curse-Project-ID"),
+             ("wagoId", "X-Wago-ID"),
+             ("wowiId", "X-WoWI-ID")]
+    if any(pack.get(key) for key, _ in sites):
+        lines.append("# The sites' projects: the packager uploads to each one named here.")
+    for key, field in sites:
+        if pack.get(key):
+            lines.append("## %s: %s" % (field, pack[key]))
     lines += [
         "",
         "# A HARD DEPENDENCY. Without Lattice this addon is a hundred and fifty",
