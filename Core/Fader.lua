@@ -458,3 +458,75 @@ function Fader:Refresh()
 		Fader:Disable()
 	end
 end
+
+-- ---------------------------------------------------------------------------
+-- windows over a hidden interface
+--
+-- Zen and flights both hide the interface with UIParent:SetAlpha(0), so a
+-- window that should still be read is told to ignore its parent's alpha.
+-- Checked every tick by whoever is hiding, and written only on a change.
+--
+-- "always" is what is never hidden: the game menu, its Exit and Logout
+-- popups and Settings (#36), and whatever Spoken is showing (#37). Spoken
+-- shows nothing when the player chose voice only, so showing what is shown
+-- follows their choice. "all" adds every open window: Blizzard's panel slots
+-- (GetUIPanel, UIParentPanelManager.lua:881), UISpecialFrames, and the bag
+-- frames, which are in neither (#2).
+-- ---------------------------------------------------------------------------
+
+local ALWAYS = {
+	"GameMenuFrame", "SettingsPanel",
+	"StaticPopup1", "StaticPopup2", "StaticPopup3", "StaticPopup4",
+	-- Spoken/UI/PlayerFrame.lua:104, MinimalPlayer.lua:56,
+	-- DialogueUIPlayer.lua:298, Subtitle.lua:261; Spoken_Places/UI/MapPanel.lua:142,250
+	"SpokenPlayerFrame", "SpokenMinimalPlayerFrame", "SpokenDialogueUIPlayerFrame",
+	"SpokenSubtitleFrame", "SpokenPlacesPanel", "SpokenPlacesPanelToggle",
+}
+local PANEL_SLOTS = { "left", "center", "right", "doublewide", "fullscreen" }
+
+Fader.lifted = Fader.lifted or {}
+local lifters = {}
+local wanted = {}
+
+local function Want(f)
+	if type(f) ~= "table" or not f.SetIgnoreParentAlpha or not f.IsShown then return end
+	if f.IsForbidden and f:IsForbidden() then return end
+	if f:IsShown() then wanted[f] = true end
+end
+
+local function Wanted()
+	wipe(wanted)
+	local mode
+	for _, m in pairs(lifters) do
+		if m == "all" or not mode then mode = m end
+	end
+	if not mode then return wanted end
+	for _, name in ipairs(ALWAYS) do Want(_G[name]) end
+	if mode ~= "all" then return wanted end
+	if GetUIPanel then
+		for _, key in ipairs(PANEL_SLOTS) do Want(GetUIPanel(key)) end
+	end
+	for _, name in ipairs(_G.UISpecialFrames or {}) do Want(_G[name]) end
+	for i = 1, _G.NUM_CONTAINER_FRAMES or 13 do Want(_G["ContainerFrame" .. i]) end
+	return wanted
+end
+
+--- `mode` is "always", "all", or nil when `owner` has stopped hiding. Every
+--  owner's wish is joined, so Zen ending mid-flight does not drop the menu.
+--  A frame already ignoring its parent's alpha is not ours to undo.
+function Fader:Lift(owner, mode)
+	lifters[owner] = mode or nil
+	local want = Wanted()
+	for f in pairs(self.lifted) do
+		if not want[f] then
+			f:SetIgnoreParentAlpha(false)
+			self.lifted[f] = nil
+		end
+	end
+	for f in pairs(want) do
+		if not self.lifted[f] and not (f.IsIgnoringParentAlpha and f:IsIgnoringParentAlpha()) then
+			f:SetIgnoreParentAlpha(true)
+			self.lifted[f] = true
+		end
+	end
+end

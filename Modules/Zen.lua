@@ -1019,6 +1019,9 @@ function Zen:DimUI(a)
 
 	local ui = 1 - a * (1 - (cfg.hudAlpha or 0))
 	UIParent:SetAlpha(ui)
+	-- The game menu and Spoken stay readable (#36, #37). Not every open window:
+	-- a bag left open when you went AFK is what zen is there to clear away.
+	A.Fader:Lift(self, a > 0 and "always" or nil)
 
 	-- The map stays. Zen used to draw a small glass disc in the corner as a
 	-- stand-in for it; the real thing, left exactly where it already is, is a
@@ -1077,6 +1080,7 @@ function Zen:RestoreUI()
 	if not self._dimmed then return end
 	self._dimmed = false
 	UIParent:SetAlpha(1)
+	A.Fader:Lift(self, nil)
 
 	-- Everything we touched, put back to what it was -- including anything that
 	-- has since gone away, which is why this walks the RECORD rather than the

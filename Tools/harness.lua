@@ -10301,6 +10301,22 @@ do
 		.. string.format("%.2f", UIParent:GetAlpha()) .. ")")
 	check(Z.frame.__parent == nil,
 		"which only works because the readout lives outside UIParent")
+	-- THE MENU AND SPOKEN STAY READABLE (#36, #37); a window left open does not.
+	do
+		local menu = _G.GameMenuFrame or CreateFrame("Frame", "GameMenuFrame", UIParent)
+		local spoken = _G.SpokenSubtitleFrame or CreateFrame("Frame", "SpokenSubtitleFrame", UIParent)
+		local bag = CreateFrame("Frame", "HarnessZenBag", UIParent)
+		table.insert(UISpecialFrames, "HarnessZenBag")
+		menu:Show() spoken:Show()
+		Z:DimUI(Z.frame:GetAlpha())
+		check(menu:IsIgnoringParentAlpha() and spoken:IsIgnoringParentAlpha(),
+			"in zen the game menu and Spoken show over the faded interface")
+		check(not bag:IsIgnoringParentAlpha(), "but a window left open does not")
+		menu:Hide() spoken:Hide() bag:Hide()
+		Z:DimUI(Z.frame:GetAlpha())
+		check(not menu:IsIgnoringParentAlpha(), "and the menu goes back when closed")
+		table.remove(UISpecialFrames)
+	end
 	-- AND A CURSOR TWITCH DOES NOT END IT.
 	--
 	-- Stage one wakes on one pixel and should. Zen took a minute of stillness
@@ -35112,9 +35128,25 @@ section("ifec: landing, at the scale of everything else, out of the way", functi
 		tick(0.4)
 		check(not bagWin:IsIgnoringParentAlpha(), "closing a window puts it back")
 
+		-- THE MENU, ITS POPUPS AND SPOKEN (#36, #37): shown whatever the window
+		-- setting says, since Escape and Exit must work and Spoken shows only what
+		-- its player chose.
+		local menu = _G.GameMenuFrame or CreateFrame("Frame", "GameMenuFrame", UIParent)
+		local popup = _G.StaticPopup1 or CreateFrame("Frame", "StaticPopup1", UIParent)
+		local spoken = CreateFrame("Frame", "SpokenPlayerFrame", UIParent)
+		local subs = CreateFrame("Frame", "SpokenSubtitleFrame", UIParent)
+		menu:Show() popup:Show() subs:Hide()
 		cfg.showWindows = false
 		tick(0.4)
-		check(not talents:IsIgnoringParentAlpha(), "the setting off lifts nothing")
+		check(not talents:IsIgnoringParentAlpha(), "the setting off lifts no window")
+		check(menu:IsIgnoringParentAlpha() and popup:IsIgnoringParentAlpha(),
+			"but the game menu and its popups still show in flight")
+		check(spoken:IsIgnoringParentAlpha() and not subs:IsIgnoringParentAlpha(),
+			"and so does what Spoken is showing, and only that")
+		menu:Hide() popup:Hide() spoken:Hide()
+		tick(0.4)
+		check(not menu:IsIgnoringParentAlpha() and not spoken:IsIgnoringParentAlpha(),
+			"and each goes back when it closes")
 		cfg.showWindows = true
 		tick(0.4)
 		check(talents:IsIgnoringParentAlpha(), "and on again lifts it")
