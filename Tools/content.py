@@ -1,6 +1,8 @@
 """Build an IFEC content pack from a folder of audio.
 
-    python Tools/content.py E:\\src\\veoj\\Lattice-Packs\\Lattice_IFEC_Vanilla
+    python Tools/content.py E:\\src\\veoj\\Lattice_IFEC_Vanilla
+
+Each pack is its own repo beside Lattice (Tools/newpack.py starts one).
 
 THE CUT AUDIO IS DERIVED AND GIT-IGNORED, so a fresh clone of the packs repo
 has the manifest and no music at all - and nothing says so:
