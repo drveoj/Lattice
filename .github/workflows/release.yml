@@ -10,6 +10,10 @@ on:
         description: "Also upload to CurseForge, Wago and WoWInterface"
         type: boolean
         default: false
+      skip:
+        description: "Leave out: any of curseforge, wago, wowi, discord, github"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -19,6 +23,7 @@ jobs:
     uses: drveoj/addon-release/.github/workflows/release.yml@main
     with:
       publish: ${{ inputs.publish }}
+      skip: ${{ inputs.skip }}
       packager_args: "-l"
       announce: true
     secrets: inherit
