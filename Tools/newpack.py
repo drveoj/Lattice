@@ -200,6 +200,11 @@ def main(argv):
     if os.path.exists(repo):
         raise SystemExit("%s already exists" % repo)
 
+    # Seasons are numbered in the order they were made. Counted before the
+    # folder exists, or the new pack counts itself.
+    season = 1 + sum(1 for d in os.listdir(os.path.dirname(repo))
+                     if d.startswith("Lattice_IFEC_"))
+
     fill = {"pack": pack, "display": display}
     write(os.path.join(repo, ".gitattributes"), GITATTRIBUTES)
     write(os.path.join(repo, ".gitignore"), GITIGNORE)
@@ -207,9 +212,6 @@ def main(argv):
     write(os.path.join(repo, "release.toml"), RELEASE.format(**fill))
     write(os.path.join(repo, "README.md"), README.format(**fill))
     write(os.path.join(repo, "CHANGELOG.md"), "# %s\n" % display)
-    # Seasons are numbered in the order they were made.
-    season = 1 + sum(1 for d in os.listdir(os.path.dirname(repo))
-                     if d.startswith("Lattice_IFEC_"))
     write(os.path.join(repo, "pack.json"),
           json.dumps(pack_json(pack, display, season), indent=2) + "\n")
     write(os.path.join(repo, "Source", "Music", ".gitkeep"), "")
