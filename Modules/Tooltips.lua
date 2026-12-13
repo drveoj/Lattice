@@ -987,6 +987,8 @@ function TT:OnUnit(tip)
 
 		local left1 = Left(tip, 1)
 		local l1h = (left1 and left1.GetHeight and left1:GetHeight()) or 14
+		-- A line holding a secret name measures secret; fall back to the font's height.
+		if A.IsSecret(l1h) then l1h = 14 end
 		chip:ClearAllPoints()
 		-- INSET_T + 10 is the distance from the card's top edge to line 1's top:
 		-- the card sits INSET_T above the tooltip, and GameTooltipTextLeft1 is
@@ -997,8 +999,9 @@ function TT:OnUnit(tip)
 
 		-- Keep the name and the chip out of each other's way. The tooltip's width
 		-- is text-driven, so without this a long name simply runs under the chip.
-		if tip.SetMinimumWidth and left1 and left1.GetStringWidth then
-			local want = left1:GetStringWidth() + chip:GetWidth() + PAD_X * 2 + 20
+		local nameW = left1 and left1.GetStringWidth and left1:GetStringWidth()
+		if tip.SetMinimumWidth and nameW and not A.IsSecret(nameW) then
+			local want = nameW + chip:GetWidth() + PAD_X * 2 + 20
 				+ (tip.aetherGutter or 0)
 			-- Through the same running maximum as the health row, so the two
 			-- requirements do not overwrite each other turn about.
@@ -1246,6 +1249,8 @@ local function FollowCursor(tip)
 
 	local w = tip:GetWidth() or 0
 	local h = tip:GetHeight() or 0
+	-- Secret text inside makes the tooltip's own size secret; flip by the cursor alone.
+	if A.IsSecret(w, h) then w, h = 0, 0 end
 	local us = UIParent:GetEffectiveScale() or 1
 	local sw = (UIParent:GetWidth() or 0) * us / s
 	local sh = (UIParent:GetHeight() or 0) * us / s
