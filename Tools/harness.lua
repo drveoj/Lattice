@@ -3921,6 +3921,11 @@ else
 	CreateFrame("Frame", "QuestWatchFrame", UIParent)
 	function QuestWatch_Update() _G.__questWatchUpdated = (_G.__questWatchUpdated or 0) + 1 end
 end
+-- Its timer window (Blizzard_QuestTimer.xml): hidden until there is a timer,
+-- and inside the tracker on Forever.
+CreateFrame("Frame", "QuestTimerFrame", _G.ObjectiveTrackerFrame or UIParent)
+QuestTimerFrame.numTimers = 0
+QuestTimerFrame:Hide()
 -- Callbacks an addon hangs on a menu by its tag (Menu.lua:2615), kept so a
 -- test can run them into a root of its own.
 _G.__menuMods = {}
@@ -4291,6 +4296,25 @@ function GetQuestLogLeaderBoard(j, index)
     return o[1], o[2], o[3]
 end
 
+--- Timed quests (a `timer` on the log entry, in seconds). Era answers with a
+--  bare number per timer, and a second call says which log entry it is for.
+function GetQuestTimers()
+	local out = {}
+	for _, q in ipairs(_G.__visibleLog()) do
+		if q.timer then out[#out + 1] = q.timer end
+	end
+	return unpack(out)
+end
+
+function GetQuestIndexForTimer(n)
+	for i, q in ipairs(_G.__visibleLog()) do
+		if q.timer then
+			n = n - 1
+			if n == 0 then return i end
+		end
+	end
+end
+
 --- Description FIRST, then the objective summary, and only for whatever
 --  SelectQuestLogEntry last pointed at. There is no indexed form on this client,
 --  which is the whole reason the module is careful about the selection.
@@ -4325,6 +4349,16 @@ if _G.__flavour == "camelot" then
 	local eraBoard      = GetQuestLogLeaderBoard
 
 	function C_QuestLog.GetNumQuestLogEntries() return GetNumQuestLogEntries() end
+
+	--- A list of QuestTimerInfo (QuestLogDocumentation.lua:540, :1620).
+	GetQuestTimers, GetQuestIndexForTimer = nil, nil
+	function C_QuestLog.GetQuestTimers()
+		local out = {}
+		for _, q in ipairs(_G.__visibleLog()) do
+			if q.timer then out[#out + 1] = { questID = q.id, questTimer = q.timer } end
+		end
+		return out
+	end
 
 	function C_QuestLog.GetInfo(index)
 		local q = _G.__visibleLog()[index]
@@ -17160,6 +17194,23 @@ section("quest tracker: Blizzard's own is hidden, and given back", function()
 	check(blz:IsShown(), "and lets it stay")
 	A:SetModuleEnabled("questtracker", true)
 	check(not blz:IsShown(), "and switching ours back on takes it away again")
+
+	-- The timer window goes and comes back with it.
+	local timers = _G.QuestTimerFrame
+	timers.numTimers = 1
+	timers:Show()
+	check(not timers:IsVisible(), "Blizzard's quest timer window is hidden too")
+	cfg.hideBlizzard = false
+	QT:OnConfigChanged()
+	check(timers:IsVisible(), "and comes back with the tracker while a timer is running")
+	cfg.hideBlizzard = true
+	QT:OnConfigChanged()
+	timers.numTimers = 0
+	cfg.hideBlizzard = false
+	QT:OnConfigChanged()
+	check(not timers:IsShown(), "but not as an empty window when there is none")
+	cfg.hideBlizzard = true
+	QT:OnConfigChanged()
 end)
 
 --- The text beside the i-th quest node on the World trunk, while it holds a
@@ -18524,6 +18575,125 @@ do
 	questieQuests[861], questieQuests[1069] = nil, nil
 	_G.__itemCounts[5000], _G.__itemUse[5000] = nil, nil
 	I.QT.SetTracked(861, I.wasTracked)
+	I.QT:Refresh()
+end
+
+print("== quest tracker: quest timers ==")
+do
+	local I = { QT = A:GetModule("questtracker"), log = {} }
+	for _, e in ipairs(_G.__questLog) do
+		if e.id then I.log[e.id] = e end
+	end
+	function I.node(id)
+		for _, n in ipairs(I.QT.nodes) do
+			if n.quest and n.quest.questID == id then return n end
+		end
+	end
+	function I.text(id)
+		local fs = I.node(id) and I.node(id).holder.timer
+		return fs and fs:GetText() or ""
+	end
+	-- From the right edge of one thing to the left edge of the next, in HUD units.
+	function I.gap(a, b)
+		local s = A.Trunk:Get("world").frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+		return ((A.Movers.PointAt(b, "LEFT")) - (A.Movers.PointAt(a, "RIGHT"))) / s
+	end
+	I.was861, I.was4901 = I.QT.IsTracked(861), I.QT.IsTracked(4901)
+	I.QT.SetTracked(861, true)
+	I.QT.SetTracked(4901, true)
+	I.QT:Refresh()
+	check(next(A.Quest.Timers()) == nil and I.text(861) == "" and I.text(4901) == "",
+		"no timed quests, no countdowns")
+
+	I.log[4901].timer = 754
+	fire("QUEST_LOG_UPDATE")
+	check(A.Quest.Timers()[4901] == 754, "the time left is matched to its quest")
+	check(I.text(4901) == "12:34" and I.text(861) == "",
+		"a timed quest shows its countdown, and only that quest (" .. I.text(4901) .. ")")
+	I.h = I.node(4901).holder
+	I.fs = I.h.timer
+	check(math.abs(I.gap(I.fs, I.node(4901).button) - 8) < 0.5,
+		"8 left of its node, where the title was (" .. I.gap(I.fs, I.node(4901).button) .. ")")
+	check(I.gap(I.h.title, I.fs) >= 5.5 and I.gap(I.h.title, I.fs) < 10,
+		"with the title left of the countdown (" .. I.gap(I.h.title, I.fs) .. ")")
+	I.titleAt = A.Movers.PointAt(I.h.title, "RIGHT")
+
+	-- Counting down between quest events, writing only when the text changes.
+	I.log[4901].timer = 753
+	tick(0.1)
+	check(I.text(4901) == "12:33", "it counts down without a quest event (" .. I.text(4901) .. ")")
+	I.writes, I.set, I.color = 0, I.fs.SetText, I.fs.SetTextColor
+	I.fs.SetText = function(...) I.writes = I.writes + 1 return I.set(...) end
+	I.fs.SetTextColor = function(...) I.writes = I.writes + 1 return I.color(...) end
+	for _ = 1, 10 do tick(0.1) end
+	check(I.writes == 0, "a tick that changes nothing writes nothing (" .. I.writes .. ")")
+	I.fs.SetText, I.fs.SetTextColor = I.set, I.color
+
+	check(A.Movers.PointAt(I.h.title, "RIGHT") == I.titleAt, "and the title does not move")
+
+	I.log[4901].timer = 30
+	tick(0.1)
+	check(I.text(4901) == "0:30" and A.Movers.PointAt(I.h.title, "RIGHT") > I.titleAt,
+		"a digit fewer, and the title closes up to it")
+	I.r = I.fs:GetTextColor()
+	check(math.abs(I.r - A.Palette.c.danger[1]) < 0.01, "red for the last 30 seconds")
+
+	-- With a quest item as well: the countdown left of the node, the item right.
+	InstallQuestie()
+	questieQuests[4901] = questieQuest(4901)
+	questieQuests[4901].sourceItemId = 5001
+	_G.__itemUse[5001], _G.__itemCounts[5001] = "spell", 1
+	I.QT:Refresh()
+	I.b = I.node(4901).itemButton
+	check(I.b and I.b:IsShown() and I.gap(I.fs, I.node(4901).button) > 0
+		and I.gap(I.node(4901).button, I.b) > 0,
+		"with a quest item, the countdown is left of the node and the item right of it")
+
+	-- In a fight with no active quest, the timed quest takes the tail.
+	I.focus = A.Quest.FocusedID
+	A.Quest.FocusedID = function() return nil end
+	I.log[861].timer = 300
+	_G.__inCombat = true
+	fire("PLAYER_REGEN_DISABLED")
+	I.tail = A.Trunk:Get("world"):Tail()
+	check(I.tail:IsShown() and I.tail.title:GetText() == "Prowlers of the Barrens"
+		and I.tail.timer:GetText() == "0:30",
+		"in a fight the quest with the least time left stays out with its countdown")
+	check(I.b:IsShown() and I.b.anchor == I.tail.node and I.gap(I.tail.node, I.b) > 0
+		and math.abs(I.gap(I.tail.timer, I.tail.node) - 8) < 0.5
+		and I.gap(I.tail.count, I.tail.timer) > 0,
+		"on the left there too: title, count, countdown, diamond, item")
+	I.log[4901].timer = 29
+	tick(0.1)
+	check(I.tail.timer:GetText() == "0:29", "and counts down during the fight")
+	_G.__inCombat = false
+	fire("PLAYER_REGEN_ENABLED")
+
+	-- An active quest keeps the tail, timed or not.
+	A.Quest.FocusedID = function() return 861 end
+	I.log[861].timer = nil
+	_G.__inCombat = true
+	fire("PLAYER_REGEN_DISABLED")
+	check(I.tail.title:GetText() == "Chen's Empty Keg" and I.tail.timer:GetText() == "",
+		"an active quest still has the tail, with no countdown if it is not timed")
+	_G.__inCombat = false
+	fire("PLAYER_REGEN_ENABLED")
+	A.Quest.FocusedID = I.focus
+
+	I.log[4901].timer = nil
+	tick(0.1)
+	check(I.text(4901) == "", "the countdown goes when the timer does")
+	I.reads, I.timers = 0, A.Quest.Timers
+	A.Quest.Timers = function() I.reads = I.reads + 1 return I.timers() end
+	tick(0.1)
+	check(I.reads == 0, "and nothing is left polling")
+	A.Quest.Timers = I.timers
+
+	questieQuests[4901] = nil
+	_G.__itemUse[5001], _G.__itemCounts[5001] = nil, nil
+	UninstallQuestieAndTomTom()
+	I.QT.SetTracked(861, I.was861)
+	I.QT.SetTracked(4901, I.was4901)
 	I.QT:Refresh()
 end
 

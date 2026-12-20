@@ -343,7 +343,9 @@ QT.Collect = Collect
 -- Blizzard frame removal
 -- ---------------------------------------------------------------------------
 
-local BLIZZARD_TRACKERS = { "QuestWatchFrame", "ObjectiveTrackerFrame" }
+-- The timer window is a frame of its own on Era; on Forever it sits inside the
+-- tracker (Blizzard_QuestTimer.xml on each).
+local BLIZZARD_TRACKERS = { "QuestWatchFrame", "ObjectiveTrackerFrame", "QuestTimerFrame" }
 
 --- Whether Blizzard's tracker should be kept down: our tracker on, and the
 --  setting asking for it.
@@ -387,7 +389,9 @@ function QT:ShowBlizzard()
 	for _, name in ipairs(BLIZZARD_TRACKERS) do
 		local f = _G[name]
 		if f and f.__aetherHooked and not (f.IsForbidden and f:IsForbidden())
-			and not (InCombatLockdown() and f:IsProtected()) then
+			and not (InCombatLockdown() and f:IsProtected())
+			-- The timer window is only up while it has timers to show.
+			and (name ~= "QuestTimerFrame" or (f.numTimers or 0) > 0) then
 			f:Show()
 		end
 	end
@@ -798,10 +802,106 @@ end
 QT.Items = Items
 
 -- ---------------------------------------------------------------------------
+-- quest timers
+--
+-- A timed quest's countdown, between its node and its title, so it balances
+-- the quest item on the node's other side (Joe). Plain text on the trunk's
+-- own frames, so it counts down in a fight too.
+-- ---------------------------------------------------------------------------
+
+local Timed = { low = 30, left = {} }
+QT.Timed = Timed
+
+--- A countdown's text with every digit a zero: the room it is given, so the
+--  title beside it stays still while the digits change.
+local function Shape(seconds)
+	return seconds and (W.Clock(seconds):gsub("%d", "0")) or ""
+end
+
+--- Write a countdown, or clear it (nil). Runs on the ticker, so it only
+--  writes what changed. Red for the last 30 seconds.
+function Timed.Write(fs, seconds)
+	local text = seconds and W.Clock(seconds) or ""
+	if fs.written ~= text then
+		fs.written = text
+		fs:SetText(text)
+	end
+	local c = Palette.c
+	local ink = (seconds and seconds <= Timed.low) and c.danger or c.text
+	if fs.ink ~= ink then
+		fs.ink = ink
+		W.Color(fs, ink)
+	end
+end
+
+--- Write a quest's countdown on `owner` and return the room it takes: 0 for a
+--  quest with no timer. The caller places it.
+function Timed.Fill(owner, q)
+	local seconds = q and Timed.left[q.questID]
+	local fs = owner.timer
+	if not fs then
+		if not seconds then return 0 end
+		fs = W.Text(owner, "questTitle", "RIGHT")
+		fs:SetHeight(TITLE_H)
+		if fs.SetWordWrap then fs:SetWordWrap(false) end
+		owner.timer = fs
+	end
+	fs.shape = Shape(seconds)
+	local room = 0
+	if seconds then
+		fs:SetText(fs.shape)
+		room = math.ceil(fs:GetStringWidth() or 0)
+		fs.written = nil
+	end
+	Timed.Write(fs, seconds)
+	return room
+end
+
+--- The client's own numbers, read every tick as Blizzard's timer window does.
+--  A countdown that loses a digit or ends needs less room, so that lays the
+--  quests out again.
+local function TimedTick()
+	Timed.left = A.Quest.Timers()
+	local relay = false
+	local function write(owner, q)
+		local fs = owner.timer
+		if not fs or not owner:IsShown() then return end
+		local seconds = q and Timed.left[q.questID]
+		if Shape(seconds) ~= fs.shape then relay = true else Timed.Write(fs, seconds) end
+	end
+	for _, node in ipairs(QT.nodes or {}) do write(node.holder, node.quest) end
+	local t = Trunk():Tail()
+	write(t, t.quest)
+	if not next(Timed.left) then A:UnregisterTicker(Timed) end
+	if relay then QT:Refresh() end
+end
+
+--- Read the timers again, and tick only while there is one.
+function Timed.Read()
+	Timed.left = A.Quest.Timers()
+	if next(Timed.left) then
+		A:RegisterTicker(Timed, TimedTick)
+	else
+		A:UnregisterTicker(Timed)
+	end
+end
+
+--- The timed quest with the least time left, or nil.
+function Timed.Soonest(quests)
+	local best
+	for _, q in ipairs(quests) do
+		local s = Timed.left[q.questID]
+		if s and not q.failed and (not best or s < Timed.left[best.questID]) then best = q end
+	end
+	return best
+end
+
+-- ---------------------------------------------------------------------------
 -- retracted (6b)
 --
 -- In a fight the World trunk goes up into the pill and one thing stays out:
--- the active quest, on the trunk's tail, its title and count beside it. An
+-- the active quest, on the trunk's tail, its title and count beside it. With
+-- no active quest, the timed quest closest to running out has the tail. An
 -- objective that moves in the fight takes the tail for 2 s with its count
 -- flashing, then the active quest has it back.
 -- ---------------------------------------------------------------------------
@@ -870,6 +970,7 @@ function Tail.Draw()
 	local t = Trunk():Tail()
 	local f = Tail.flash
 	local q = f and f.q or Tail.active
+	t.quest = q
 	-- No tail in flight: the active quest is no use on a griffin (Joe).
 	t:SetShown(QT.enabled and QT.collapsed and q ~= nil and not A.Trunk.flying or false)
 	if not t:IsShown() then return end
@@ -892,11 +993,17 @@ function Tail.Draw()
 	t.count:ClearAllPoints()
 	t.title:ClearAllPoints()
 	local gap = (t.count:GetText() ~= "") and TAG_GAP or 0
+	-- The countdown nearest the diamond, then the count, then the title.
+	local room = Timed.Fill(t, q)
+	local lead = TEXT_GAP + (room > 0 and room + TAG_GAP or 0)
+	if t.timer then t.timer:ClearAllPoints() end
 	if left then
-		t.count:SetPoint("RIGHT", t.node, "LEFT", -TEXT_GAP, 0)
+		if t.timer then t.timer:SetPoint("RIGHT", t.node, "LEFT", -TEXT_GAP, 0) end
+		t.count:SetPoint("RIGHT", t.node, "LEFT", -lead, 0)
 		t.title:SetPoint("RIGHT", t.count, "LEFT", -gap, 0)
 	else
-		t.count:SetPoint("LEFT", t.node, "RIGHT", TEXT_GAP, 0)
+		if t.timer then t.timer:SetPoint("LEFT", t.node, "RIGHT", TEXT_GAP, 0) end
+		t.count:SetPoint("LEFT", t.node, "RIGHT", lead, 0)
 		t.title:SetPoint("LEFT", t.count, "RIGHT", gap, 0)
 	end
 	if f then t:SetScript("OnUpdate", TailUpdate) end
@@ -941,9 +1048,11 @@ local function Decorate(node)
 	h.tag:SetText(tag and tag:upper() or "")
 	h.tag:SetShown(tag ~= nil)
 	local tagW = tag and math.ceil(h.tag:GetStringWidth() or 0) or 0
-	local titleW = math.min(math.ceil(h.title:GetStringWidth() or 0), TEXT_W - tagW)
+	local timerW = Timed.Fill(h, q)
+	local lead = timerW > 0 and timerW + TAG_GAP or 0
+	local titleW = math.min(math.ceil(h.title:GetStringWidth() or 0), TEXT_W - tagW - lead)
 	h.title:SetWidth(math.max(1, titleW))
-	local width = titleW + (tag and (TAG_GAP + tagW) or 0)
+	local width = lead + titleW + (tag and (TAG_GAP + tagW) or 0)
 
 	local lines = Expanded(q) and q.lines or {}
 	for i, line in ipairs(lines) do
@@ -961,16 +1070,21 @@ local function Decorate(node)
 	end
 	for i = #lines + 1, #h.lines do h.lines[i]:Hide() end
 
-	-- The tag nearest the node, then the title.
+	-- The countdown nearest the node, then the tag, then the title.
 	h.tag:ClearAllPoints()
 	h.title:ClearAllPoints()
 	h.title:SetJustifyH(just)
+	if h.timer then
+		h.timer:ClearAllPoints()
+		h.timer:SetPoint("TOP" .. just, h, "TOP" .. just, 0, 0)
+	end
+	local titleX = lead + (tag and tagW + TAG_GAP or 0)
 	if left then
-		h.tag:SetPoint("TOPRIGHT", h, "TOPRIGHT", 0, -2)
-		h.title:SetPoint("TOPRIGHT", h, "TOPRIGHT", tag and -(tagW + TAG_GAP) or 0, 0)
+		h.tag:SetPoint("TOPRIGHT", h, "TOPRIGHT", -lead, -2)
+		h.title:SetPoint("TOPRIGHT", h, "TOPRIGHT", -titleX, 0)
 	else
-		h.tag:SetPoint("TOPLEFT", h, "TOPLEFT", 0, -2)
-		h.title:SetPoint("TOPLEFT", h, "TOPLEFT", tag and (tagW + TAG_GAP) or 0, 0)
+		h.tag:SetPoint("TOPLEFT", h, "TOPLEFT", lead, -2)
+		h.title:SetPoint("TOPLEFT", h, "TOPLEFT", titleX, 0)
 	end
 	h:SetSize(math.max(1, width), TITLE_H + #lines * LINE_H)
 	h:ClearAllPoints()
@@ -1085,6 +1199,8 @@ function QT:Refresh()
 	for _, q in ipairs(quests) do
 		if q.active then Tail.active = q end
 	end
+	Timed.Read()
+	Tail.active = Tail.active or Timed.Soonest(quests)
 	if moved and self.collapsed then
 		Tail.flash = { q = moved.q, line = moved.line, left = Tail.flashFor }
 	elseif Tail.flash then
@@ -1284,6 +1400,7 @@ end
 function QT:OnDisable()
 	-- `enabled` is already false, so every quest node reads unavailable.
 	for _, node in ipairs(self.nodes or {}) do HideObjectives(node.holder) end
+	A:UnregisterTicker(Timed)
 	W.CloseMenu()
 	-- The rest of the trunk is not ours to leave up in the pill.
 	self.collapsed, self._preCombat, Tail.flash = false, nil, nil

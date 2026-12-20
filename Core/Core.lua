@@ -286,6 +286,30 @@ function A.Quest.Objectives(index)
 	return out
 end
 
+--- Seconds left on each timed quest, by questID. Empty when there are none.
+--
+--  Forever answers with a list of { questID, questTimer }. Era answers with
+--  one number per timer, and GetQuestIndexForTimer says which log entry each
+--  belongs to (both clients' Blizzard_QuestTimer.lua).
+function A.Quest.Timers()
+	local out = {}
+	if ModernQuests() then
+		if not C_QuestLog.GetQuestTimers then return out end
+		for _, t in ipairs(C_QuestLog.GetQuestTimers() or {}) do
+			if t.questTimer > 0 then out[t.questID] = t.questTimer end
+		end
+		return out
+	end
+
+	if not _G.GetQuestTimers or not _G.GetQuestIndexForTimer then return out end
+	for i, seconds in ipairs({ GetQuestTimers() }) do
+		local index = GetQuestIndexForTimer(i)
+		local questID = index and select(7, A.Quest.Title(index))
+		if questID and seconds > 0 then out[questID] = seconds end
+	end
+	return out
+end
+
 --- Shift-click a quest into the open chat box (issue #5). Blizzard's order:
 --  only with the CHATLINK modifier and a chat box open, so with chat closed
 --  the caller's own shift-click still runs. Forever has quest links

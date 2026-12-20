@@ -3642,6 +3642,12 @@ function W.Short(n)
 	return tostring(math.floor(n + 0.5))
 end
 
+--- m:ss, as "0:38". Shared by the mirror lanes and the quest timers.
+function W.Clock(seconds)
+	seconds = math.max(0, math.floor(seconds + 0.5))
+	return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+end
+
 --- Aura clocks read differently from cooldowns: the concept shows "6m" and
 --  "4s", i.e. a unit is always present and precision drops as the number grows.
 --  Returns "" for a permanent aura so the pill just omits the field.

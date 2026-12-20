@@ -173,12 +173,7 @@ function TM:Anchor()
 end
 
 --- m:ss, the handoff's "BREATH 0:38".
-local function Clock(seconds)
-	seconds = math.max(0, math.floor(seconds + 0.5))
-	return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
-end
-
-TM.Clock = Clock
+local Clock = W.Clock
 
 --- Paint one lane from one timer.
 local function Paint(lane, t, now)
