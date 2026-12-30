@@ -1,5 +1,13 @@
 # Lattice
 
+## 2.8.0 - 2026-12-30
+
+- New: Your target's frame shows how far away they are, like 20-25 yd. It's exact for people in your group, outside dungeons and raids. You can turn it off in the Unit frames settings.
+- New: Pick the buffs you want to keep up, and their buttons glow gold when you don't have them. Choose them in the Action bars settings. On WoW Forever they don't glow for most buffs until a fight ends.
+- New: Timed quests show their countdown in the quest tracker.
+- Fixed (WoW Forever): a repeating error the first time you cast a dot in a fight after logging in.
+- Fixed (WoW Forever): an error when you mouse over an elite.
+
 ## 2.7.0 - 2026-12-09
 
 - New: The in-flight console has a Back Issues button when the Back Issues addon is installed. It opens the magazine rack, and when you land it puts the magazine away and keeps your page. While you read, the console folds down to a strip at the bottom of the screen, with play/pause.

@@ -39,6 +39,17 @@ local ADDON, A = ...
 --  rather than showing yesterday's news as today's.
 A.CHANGELOG = {
 	{
+		version = "2.8.0",
+		date    = "2026-12-30",
+		lines   = {
+			"New: Your target's frame shows how far away they are, like 20-25 yd. It's exact for people in your group, outside dungeons and raids. You can turn it off in the Unit frames settings.",
+			"New: Pick the buffs you want to keep up, and their buttons glow gold when you don't have them. Choose them in the Action bars settings. On WoW Forever they don't glow for most buffs until a fight ends.",
+			"New: Timed quests show their countdown in the quest tracker.",
+			"Fixed (WoW Forever): a repeating error the first time you cast a dot in a fight after logging in.",
+			"Fixed (WoW Forever): an error when you mouse over an elite.",
+		},
+	},
+	{
 		version = "2.7.0",
 		date    = "2026-12-09",
 		lines   = {
