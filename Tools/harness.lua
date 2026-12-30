@@ -2094,6 +2094,22 @@ C_Spell = C_Spell or {}
 function C_Spell.GetSpellName(id) return _G.__spells[id] and _G.__spells[id][1] or nil end
 function C_Spell.IsSpellHelpful(id) return _G.__spells[id] and _G.__spells[id][2] or false end
 
+-- Range (#43). A unit's `dist` is its yards; without one nothing answers. Both
+-- clients document these. __spellRange is { min, max }.
+_G.__spellRange = { [133] = { 0, 35 }, [1459] = { 0, 30 }, [10157] = { 0, 30 } }
+function C_Spell.GetSpellInfo(id)
+	local s, r = _G.__spells[id], _G.__spellRange[id] or { 0, 0 }
+	local name = s and s[1] or GetSpellInfo(id)
+	return name and { name = name, spellID = id, minRange = r[1], maxRange = r[2] } or nil
+end
+function C_Spell.IsSpellInRange(id, unit)
+	local u, r = _G.__units[unit], _G.__spellRange[id]
+	if not (u and u.dist and r) then return nil end
+	-- A spell that can't go on this unit has no answer.
+	if C_Spell.IsSpellHelpful(id) == UnitCanAttack("player", unit) then return nil end
+	return u.dist >= r[1] and u.dist <= r[2]
+end
+
 -- stance and pet -------------------------------------------------------------
 -- Two forms and a three-slot pet, so the bars that size themselves have
 -- something to size themselves to.
@@ -5338,6 +5354,65 @@ function C_Item.GetItemInfo(id)
 	return it[1], "|Hitem:" .. id .. "|h[" .. it[1] .. "]|h", it[4], 1, 1,
 		"type", "subtype", it[5], "", it[7], it[6], it[2], it[3], 0
 end
+--- Range by item (#43). An item answers only once it has been asked for and has
+--  arrived, and in a fight the client refuses the call on anyone you can't
+--  attack; that is counted. 8149 is left out: an item a client doesn't have
+--  never arrives. 33278 is from a later game, so only Forever has it here.
+--  __itemRangeNil makes "out of reach" nil rather than false.
+local ITEM_YARDS = { [15826] = 5, [17626] = 10, [1251] = 15, [1191] = 20, [21519] = 20,
+	[13289] = 25, [835] = 30, [1180] = 30, [18904] = 35, [4945] = 40, [1713] = 40,
+	[33278] = _G.__flavour == "camelot" and 8 or nil }
+local itemLoaded, itemWanted = {}, {}
+_G.__itemRangeRefused, _G.__itemRangeOff, _G.__itemRangeNil = 0, false, false
+function C_Item.IsItemDataCachedByID(id) return itemLoaded[id] == true end
+function C_Item.RequestLoadItemDataByID(id) itemWanted[#itemWanted + 1] = id end
+function _G.__deliverItems(fire)
+	local ids = itemWanted
+	itemWanted = {}
+	for _, id in ipairs(ids) do
+		itemLoaded[id] = ITEM_YARDS[id] and true or nil
+		fire("ITEM_DATA_LOAD_RESULT", id, ITEM_YARDS[id] ~= nil)
+	end
+end
+function C_Item.IsItemInRange(id, unit)
+	if InCombatLockdown() and not UnitCanAttack("player", unit) then
+		_G.__itemRangeRefused = _G.__itemRangeRefused + 1
+		return nil
+	end
+	local u, yards = _G.__units[unit], ITEM_YARDS[id]
+	if _G.__itemRangeOff or not (u and u.dist and yards and itemLoaded[id]) then return nil end
+	if u.dist > yards and _G.__itemRangeNil then return nil end
+	return u.dist <= yards
+end
+
+--- The spellbook, as spell ids. Forever has only C_SpellBook, Era only the
+--  flat calls (SpellBookFrame.lua:47, IconDataProviderOverrides.lua:5).
+_G.__spellbook = {}
+if _G.__flavour == "camelot" then
+	Enum.SpellBookSpellBank = Enum.SpellBookSpellBank or { Player = 0, Pet = 1 }
+	Enum.SpellBookItemType = Enum.SpellBookItemType
+		or { None = 0, Spell = 1, FutureSpell = 2, PetAction = 3, Flyout = 4 }
+	C_SpellBook = C_SpellBook or {}
+	function C_SpellBook.GetNumSpellBookSkillLines() return 1 end
+	function C_SpellBook.GetSpellBookSkillLineInfo()
+		return { itemIndexOffset = 0, numSpellBookItems = #_G.__spellbook }
+	end
+	function C_SpellBook.GetSpellBookItemInfo(i)
+		return { itemType = Enum.SpellBookItemType.Spell, spellID = _G.__spellbook[i] }
+	end
+else
+	function GetNumSpellTabs() return 1 end
+	function GetSpellTabInfo() return "General", "icon", 0, #_G.__spellbook end
+	function GetSpellBookItemInfo(i) return "SPELL", _G.__spellbook[i] end
+end
+
+--- Positions, which the client gives only for you and your group, and only in
+--  the open world. A unit's `pos` is { y, x, map }.
+function UnitPosition(unit)
+	local u = _G.__units[unit]
+	if not (u and u.pos) then return nil end
+	return u.pos[1], u.pos[2], 0, u.pos[3]
+end
 function C_Item.GetItemFamily() return 0 end
 --- What a quest item button asks: how many are in the bags, whether using one
 --  does anything, its icon and its cooldown. Both clients document all of
@@ -8076,8 +8151,8 @@ end
 -- mock with no GetSpellInfo lets that pass by making every id resolve to
 -- nothing - which reads as "nobody is a tank" rather than as a missing API.
 --
--- Classic Era has the flat GetSpellInfo. C_Spell.GetSpellInfo is deliberately
--- absent so the fallback branch is the one exercised here, as it is in game.
+-- Classic Era has the flat GetSpellInfo as well as C_Spell.GetSpellInfo
+-- (SpellDocumentation.lua:190), which answers from the same names.
 local SPELL_NAMES = {
 	[71]    = "Defensive Stance",
 	[5487]  = "Bear Form",
@@ -8456,7 +8531,7 @@ local FILES = {
 	"Core/Core.lua", "Core/Changelog.lua", "Core/VersionCheck.lua",
 	"Core/Media.lua", "Core/Palette.lua", "Core/Glass.lua",
 	"Core/Widgets.lua", "Core/Errors.lua", "Core/Config.lua", "Core/Movers.lua", "Core/Braids.lua", "Core/Layout.lua", "Core/Presets.lua", "Core/Fader.lua",
-	"Core/Trunk.lua", "Core/Mail.lua", "Core/Nav.lua", "Core/Launchers.lua",
+	"Core/Trunk.lua", "Core/Mail.lua", "Core/Range.lua", "Core/Nav.lua", "Core/Launchers.lua",
 	"Core/Commands.lua", "Core/Options.lua", "Core/OptionsControls.lua", "Core/OptionsWindow.lua",
 	"Modules/UnitFrames.lua", "Modules/Resources.lua", "Modules/Swing.lua", "Modules/PartyFrames.lua",
 	"Modules/RaidFrames.lua", "Modules/GroupTools.lua",
@@ -14753,6 +14828,100 @@ section("buffs to keep up (#42)", function()
 	acts[1].spell, acts[2].spell, acts[2].macro, acts[7].spell = nil, nil, nil, nil
 	player.HELPFUL = savedAuras
 	fire("UNIT_AURA", "player")
+end)
+
+section("distance to the target (#43)", function()
+	local UF, t, me = A:GetModule("unitframes"), _G.__units.target, _G.__units.player
+	local was = { t.exists, t.canAttack }
+	local fs, book = UF.target.range, _G.__spellbook
+	local function at(yards)
+		t.dist = yards
+		tick(0.1)
+		return fs:GetText()
+	end
+	t.exists, t.canAttack = true, true
+	fire("PLAYER_TARGET_CHANGED")
+
+	-- Asked for as it's needed, a few passes until each rung has an item or has
+	-- run out of ones to try.
+	for _ = 1, 3 do at(3) _G.__deliverItems(fire) end
+	check(at(3) == "0-5 yd", "an enemy next to you (" .. tostring(fs:GetText()) .. ")")
+	check(at(9) == (_G.__flavour == "camelot" and "8-10 yd" or "5-10 yd"),
+		"a client with a later game's items gets the narrower band (" .. fs:GetText() .. ")")
+	check(at(23) == "20-25 yd", "it follows as they move, with no event")
+	_G.__itemRangeNil = true
+	check(at(23) == "20-25 yd", "the same if the client says nothing instead of no")
+	_G.__itemRangeNil = false
+	check(at(60) == "40+ yd", "past the longest check it says so")
+	_G.__inCombat = true
+	check(at(23) == "20-25 yd", "and it works on an enemy in a fight")
+
+	-- A friend in a fight: items are refused, spells are not.
+	t.canAttack = false
+	check(at(23) == "", "a friend in a fight shows nothing without a spell to ask")
+	book[1] = 10157
+	fire("SPELLS_CHANGED")
+	check(at(23) == "0-30 yd", "and a rough answer with one (" .. tostring(fs:GetText()) .. ")")
+	check(at(33) == "30+ yd", "either side of it")
+	check(_G.__itemRangeRefused == 0, "without ever making the call the client refuses")
+
+	-- Someone in your group, in the open world: the client gives the position.
+	me.pos, t.pos = { 100, 200, 1 }, { 103, 204, 1 }
+	check(at(23) == "5 yd", "a group member's distance is exact, in a fight too ("
+		.. fs:GetText() .. ")")
+	t.pos = { 900, 200, 1 }
+	check(at(23) == "100+ yd", "and past a hundred it stops counting")
+	t.pos = { 103, 204, 2 }
+	check(at(23) == "0-30 yd", "a position on another map isn't a distance")
+	if _G.__SecretStandIn then
+		t.pos = { _G.__SecretStandIn(), _G.__SecretStandIn(), 1 }
+		check(at(23) == "0-30 yd", "nor is a secret one, which is never read")
+	end
+	me.pos, t.pos = nil, nil
+	_G.__inCombat = false
+	check(at(13) == "10-15 yd", "out of the fight a friend is as close as an enemy")
+
+	-- If a client answers for no items, the spells still do.
+	t.canAttack = true
+	_G.__itemRangeOff = true
+	book[2] = 133
+	fire("SPELLS_CHANGED")
+	check(at(20) == "0-35 yd", "with no item answers, a harmful spell is asked")
+	_G.__spellRange[133] = { 8, 35 }
+	fire("SPELLS_CHANGED")
+	check(at(20) == "", "but not one with a minimum range, where no could mean too close")
+	_G.__spellRange[133] = { 0, 35 }
+	_G.__itemRangeOff = false
+
+	-- Written on change only: a same-value write on a fast tick flashed in game.
+	at(23)
+	local writes, own = 0, rawget(fs, "SetText")
+	local base = fs.SetText
+	fs.SetText = function(...) writes = writes + 1 return base(...) end
+	for _ = 1, 5 do at(23) end
+	check(writes == 0, "standing still writes nothing")
+	at(8)
+	check(writes == 1, "and a change is written once")
+	fs.SetText = own
+
+	local mirror = UF.target.mirror
+	local p, rel = fs:GetPoint(1)
+	check(rel == UF.target.power and p == (mirror and "LEFT" or "RIGHT"),
+		"it sits beside the power bar, on the health number's side")
+	UF.FaceCapsule(UF.target, not mirror)
+	check(fs:GetPoint(1) == (mirror and "RIGHT" or "LEFT"), "and swaps sides with the capsule")
+	UF.FaceCapsule(UF.target, mirror)
+
+	local leaf = A.Options:Build().args.unitframes.args.showRange
+	leaf.set(A.OptionsControls.Info(leaf), false)
+	check(at(23) == "", "the setting turns it off")
+	leaf.set(A.OptionsControls.Info(leaf), true)
+	check(at(23) == "20-25 yd", "and back on")
+
+	book[1], book[2], t.dist = nil, nil, nil
+	t.exists, t.canAttack = was[1], was[2]
+	fire("SPELLS_CHANGED")
+	fire("PLAYER_TARGET_CHANGED")
 end)
 
 check(_G.__overrides["1"] == "AetherUIBar1Button1"

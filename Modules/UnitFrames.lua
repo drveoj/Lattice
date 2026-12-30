@@ -164,6 +164,14 @@ local function FaceCapsule(f, mirror)
 	f.mpText:ClearAllPoints()
 	f.mpText:SetPoint(near, f.power, far, dir * 12, 0)
 	f.mpText:SetJustifyH(far)
+
+	-- The target's distance, in the slot its power number leaves empty and
+	-- flush with the health number's outer edge.
+	if f.range then
+		f.range:ClearAllPoints()
+		f.range:SetPoint(far, f.power, far, dir * (12 + 40), 0)
+		f.range:SetJustifyH(far)
+	end
 end
 UF.FaceCapsule = FaceCapsule
 
@@ -262,6 +270,11 @@ local function BuildCapsule(unit, mirror)
 	local mpText = W.Text(glass, "unitValueAlt", "RIGHT")
 	mpText:SetWidth(40)
 	f.mpText = mpText
+
+	if unit == "target" then
+		f.range = W.Text(glass, "unitValueAlt", "RIGHT")
+		W.Color(f.range, Palette.c.textDim)
+	end
 
 	FaceCapsule(f, mirror)
 
@@ -894,12 +907,37 @@ local function UpdateSkin(f)
 		W.Color(f.name, c.text)
 	end
 	W.Color(f.sub, c.textDim)
+	if f.range then W.Color(f.range, c.textDim) end
 	-- The skin's track white, not the literal one. These two were the last pair
 	-- of hardcoded colours on the HUD proper, and being a raw table they also
 	-- sat outside the skin-change sweep - so a capsule kept the wash it was
 	-- built with for as long as the frame lived.
 	f.health:SetBackdropColor(Palette:Track())
 	f.power:SetBackdropColor(Palette:Track())
+end
+
+--- The target's distance, written only when it changes: this runs ten times a
+--  second. Blank on yourself, and when the client won't say.
+local function UpdateRange(f)
+	if not f.range then return end
+	local text = ""
+	if A.Config:Module("unitframes").showRange ~= false then
+		local me = UnitIsUnit(f.unit, "player")
+		if A.IsSecret(me) or not me then
+			local near, far = A.Range:Of(f.unit)
+			if far and near == far then
+				text = A.F(L.unit_frames.range.exact, far)
+			elseif far then
+				text = A.F(L.unit_frames.range.between, near, far)
+			elseif near then
+				text = A.F(L.unit_frames.range.beyond, near)
+			end
+		end
+	end
+	if f._rangeText ~= text then
+		f._rangeText = text
+		f.range:SetText(text)
+	end
 end
 
 --- Show or hide a capsule - by way of its *glass*, never the core.
@@ -935,6 +973,7 @@ local function UpdateAll(f)
 	UpdatePower(f)
 	UpdateOrb(f)
 	UpdateSkin(f)
+	UpdateRange(f)
 end
 
 UF.UpdateAll = UpdateAll
@@ -973,6 +1012,9 @@ local function Reconcile()
 			-- A shield can run out on its timer with no event to say so, and
 			-- on Forever there is nothing to compare, so it is simply redrawn.
 			f.health:UpdateAbsorb(unit)
+
+			-- Nothing says when either of you moves.
+			UpdateRange(f)
 
 			if f.power:IsShown() then
 				local wantPower = IsDead(unit) and 0 or (UnitPower(unit) or 0)

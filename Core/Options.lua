@@ -573,6 +573,8 @@ local function UnitFramesGroup()
 		showPortrait = toggle(L.options.unit_frames.show_portrait.name,
 			L.options.unit_frames.off_draws_class_tinted,
 			at("showPortrait")),
+		showRange = toggle(L.options.unit_frames.show_range.name,
+			L.options.unit_frames.show_range.desc, at("showRange")),
 
 		castHeader = header(L.options.unit_frames.cast_header),
 		-- LIVE, through the same switch the first-run tour uses. Written to the

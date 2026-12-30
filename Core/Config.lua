@@ -301,6 +301,8 @@ Config.defaults = {
 				-- (Cast lanes do not: theirs is gold or grey by whether it can
 				-- be interrupted, which is the handoff's question to answer.)
 				reactionTint  = true,
+				-- Roughly how far away the target is, beside its power bar.
+				showRange     = true,
 			},
 
 			actionbars = {

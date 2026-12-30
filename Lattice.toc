@@ -70,6 +70,8 @@ Core\Fader.lua
 Core\Trunk.lua
 # The World trunk's Mail node, and what the client will say about mail.
 Core\Mail.lua
+# How far away a unit is, for the target frame.
+Core\Range.lua
 Core\Nav.lua
 Core\Launchers.lua
 Core\Commands.lua
