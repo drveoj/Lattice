@@ -3556,8 +3556,23 @@ function UnitOnTaxi(u) return u == "player" and _G.__onTaxi or false end
 -- as Blizzard's own code asks on both; Forever's global is only the
 -- deprecation shim's, so it is not given to the Forever run.
 ExtraActionBarFrame = CreateFrame("Frame", "ExtraActionBarFrame", UIParent)
+ExtraActionBarFrame:Hide()    -- hidden="true" in ExtraActionBar.xml
 _G.__extraButton = CreateFrame("Button", "ExtraActionButton1", ExtraActionBarFrame)
 _G.__extraButton:Show()
+-- On the client it comes into view, and its OnShow runs, the moment it is given
+-- a visible parent. On Forever that must never happen in our call: it taints
+-- Blizzard's slot table (ActionButton.lua:1180-1185). So count the times it does.
+_G.__extraShownByUs = 0
+for _, m in ipairs({ "Show", "SetShown", "SetParent" }) do
+	local base = _G.__extraButton[m]
+	_G.__extraButton[m] = function(self, ...)
+		local was = self:IsVisible()
+		base(self, ...)
+		if not was and self:IsVisible() and not _G.__secureExec then
+			_G.__extraShownByUs = _G.__extraShownByUs + 1
+		end
+	end
+end
 _G.__extraBar = false
 C_ActionBar = C_ActionBar or {}
 function C_ActionBar.HasExtraActionBar() return _G.__extraBar == true end
@@ -15159,16 +15174,19 @@ do
 		tick(0.3)
 		check(extra.visibilityDriven == AB.EXTRA_DRIVER and not extra.dock:IsShown(),
 			"on Forever a secure driver owns the extra bar, down with nothing to do")
-		check(eb:IsShown() and eb:GetAlpha() == 0,
-			"and the extra button stays shown, see-through until it has a job")
+		check(_G.__extraShownByUs == 0,
+			"and our code never brought the extra button into view, which taints"
+			.. " Blizzard's dispatcher (" .. _G.__extraShownByUs .. ")")
+		check(eb:IsShown() and not eb:IsVisible(),
+			"it keeps its own shown flag, out of sight until it has a job")
 		_G.__inCombat = true
 		_G.__extraBar = true
 		tick(0.3)
-		check(extra.dock:IsShown() and eb:GetAlpha() == 1,
+		check(extra.dock:IsShown() and eb:IsVisible(),
 			"an extra action that turns up mid-fight comes up")
 		_G.__extraBar = false
 		tick(0.3)
-		check(not extra.dock:IsShown() and eb:GetAlpha() == 0,
+		check(not extra.dock:IsShown() and not eb:IsVisible(),
 			"and goes when it ends, still in the fight")
 		_G.__inCombat = false
 		-- A taxi or a vehicle to leave: no condition a driver sees, so a
@@ -15178,6 +15196,7 @@ do
 		check(extra.visibilityDriven == "show" and extra.dock:IsShown()
 			and _G.__taxiButton:IsShown(),
 			"on a taxi the driver is a plain show, with the leave button up")
+		check(not eb:IsVisible(), "and the extra button stays out of view on it")
 		_G.__onTaxi = false
 		tick(0.3)
 		check(extra.visibilityDriven == AB.EXTRA_DRIVER and not extra.dock:IsShown(),
@@ -15216,6 +15235,10 @@ do
 	SlashCmdList["AETHERUI"]("unlock")
 	check(extra.dock:IsShown(),
 		"unlocking holds it up - you cannot drag a frame you can never see")
+	if AB.ExtraDriven() then
+		check(not _G.ExtraActionButton1:IsVisible() and _G.__extraShownByUs == 0,
+			"and on Forever the extra button stays out of view through it")
+	end
 	tick(0.1)
 	check(extra.dock:IsShown(), "and the ticker leaves it alone while you place it")
 	SlashCmdList["AETHERUI"]("lock")

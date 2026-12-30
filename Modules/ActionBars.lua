@@ -868,11 +868,23 @@ local ADOPTED = {
 	},
 }
 
+-- Forever's extra bar and the extra button's holder; see ExtraDriven.
+local EXTRA_DRIVER = "[extrabar] show; hide"
+AB.EXTRA_DRIVER = EXTRA_DRIVER
+
 --- Take over one of Blizzard's own buttons.
 --
 --  Reparenting a protected frame is itself protected, so this only ever runs out
 --  of combat; the caller replays it on PLAYER_REGEN_ENABLED. We do not know
 --  which of these names this client has, so each is looked up first.
+--
+--  ON WOW FOREVER THE EXTRA BUTTON MUST NEVER BECOME VISIBLE FROM OUR CODE.
+--  Its OnShow files the button under its action slot in a table of Blizzard's
+--  (ActionButton.lua:1180-1185, :395-404), tainted if we caused it. The slot
+--  refresh at login reads that back and carries the taint to every button after
+--  it in the dispatcher, and the gamepad ones then threw on a secret cooldown
+--  in the first fight. So it hangs off a holder that starts hidden and that
+--  only the secure driver shows.
 local function AdoptButton(bar, spec)
 	local f
 	for _, name in ipairs(spec.names) do
@@ -882,7 +894,17 @@ local function AdoptButton(bar, spec)
 	if InCombatLockdown() then return nil end
 
 	local cfg = A.Config:Module("actionbars")
-	f:SetParent(bar.header)
+	local driven = spec.label == "extra" and AB.ExtraDriven()
+	if driven then
+		local holder = CreateFrame("Frame", nil, bar.header, "SecureHandlerStateTemplate")
+		holder:Hide()
+		holder:SetAllPoints(bar.header)
+		bar.extraHolder = holder
+		f:SetParent(holder)
+		RegisterStateDriver(holder, "visibility", EXTRA_DRIVER)
+	else
+		f:SetParent(bar.header)
+	end
 	f:ClearAllPoints()
 	f:SetSize(cfg.size, cfg.size)
 
@@ -909,7 +931,8 @@ local function AdoptButton(bar, spec)
 	end
 
 	-- Adopted down. Nothing here is on screen until the game says it has a job.
-	f:Hide()
+	-- A driven one keeps its own shown flag: its holder is what's down.
+	if not driven then f:Hide() end
 	f.__aetherAdopted = true
 	f.__aetherWanted = false
 	return f
@@ -1071,9 +1094,9 @@ end
 --  driver can see, and the leave button is shown from Lua, so a vehicle the
 --  driver brought up mid-fight would be an empty dock. A vehicle entered in a
 --  fight therefore still waits for its end, as it always has.
-local EXTRA_DRIVER = "[extrabar] show; hide"
-AB.EXTRA_DRIVER = EXTRA_DRIVER
-
+--
+--  The driver itself is EXTRA_DRIVER, above AdoptButton: the dock and the extra
+--  button's holder both use it.
 local function ExtraDriven()
 	return A.isCamelot and RegisterStateDriver ~= nil
 end
@@ -1139,23 +1162,20 @@ local function UpdateExtraBars()
 			-- get to, and Lua 5.1 has no continue.
 			if not bar.__preview and ExtraDriven() then
 				-- FOREVER: the driver owns the dock, so nothing here shows it.
-				-- The extra button stays shown and is see-through until there is
-				-- an extra action - alpha is not protected, so it comes up in a
-				-- fight. The leave button sits over it in the same slot and is
-				-- shown and hidden as before, so a see-through one never takes a
-				-- click meant for the extra action. The driver is refreshed for
-				-- a taxi or vehicle starting or ending.
+				-- Nor does anything here touch the extra button: its holder has
+				-- the same driver (see AdoptButton). The leave button sits over
+				-- it in the same slot and is shown and hidden as before. The
+				-- dock's driver is refreshed for a taxi or vehicle starting or
+				-- ending.
 				local fight = InCombatLockdown()
 				for i, b in ipairs(bar.buttons) do
 					local spec = bar.specs and bar.specs[i]
-					local want = (spec and spec.relevant) and spec.relevant() or false
-					if spec and spec.label == "extra" then
-						if not fight and not b:IsShown() then b:Show() end
-						local a = want and 1 or 0
-						if b:GetAlpha() ~= a then b:SetAlpha(a) end
-					elseif b.__aetherWanted ~= want and not fight then
-						b.__aetherWanted = want
-						b:SetShown(want)
+					if spec and spec.label ~= "extra" and not fight then
+						local want = spec.relevant() or false
+						if b.__aetherWanted ~= want then
+							b.__aetherWanted = want
+							b:SetShown(want)
+						end
 					end
 				end
 				if not fight then DriveVisibility(bar, bar.cfg.enabled ~= false) end
