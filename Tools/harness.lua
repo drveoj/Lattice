@@ -2073,6 +2073,27 @@ function PickupAction(s) _G.__picked = s end
 function PlaceAction(s) _G.__placed = s end
 function GetActionBarPage() return _G.__actionPage or 1 end
 
+--- What a slot holds. `spell` on a mocked action is its spell id; `macro` says
+--  it sits in a macro, which the client reports as "macro", the spell's id,
+--  "spell" (Blizzard_ActionBar/Shared/ActionButton.lua:1038).
+function GetActionInfo(s)
+	local a = actions[s]
+	if not a or not a.spell then return nil end
+	if a.macro then return "macro", a.spell, "spell" end
+	return "spell", a.spell, "spell"
+end
+
+-- Both clients document these two (SpellDocumentation.lua). Helpful means it
+-- can be cast on a friend, so a shout is not.
+_G.__spells = {
+	[1459]  = { "Arcane Intellect", true }, [10157] = { "Arcane Intellect", true },
+	[23028] = { "Arcane Brilliance", true }, [168] = { "Frost Armor", false },
+	[133]   = { "Fireball", false }, [6673] = { "Battle Shout", false },
+}
+C_Spell = C_Spell or {}
+function C_Spell.GetSpellName(id) return _G.__spells[id] and _G.__spells[id][1] or nil end
+function C_Spell.IsSpellHelpful(id) return _G.__spells[id] and _G.__spells[id][2] or false end
+
 -- stance and pet -------------------------------------------------------------
 -- Two forms and a three-slot pet, so the bars that size themselves have
 -- something to size themselves to.
@@ -3657,6 +3678,19 @@ if _G.__flavour == "camelot" then
 			expirationTime = expiration, isFromPlayerOrPlayerPet = castByPlayer,
 			sourceUnit = caster,
 		}
+	end
+end
+
+--- By name, on both clients. RequiresNonSecretAura: a hidden aura answers
+--  nothing, exactly as a missing one does, and nothing is thrown.
+C_UnitAuras = C_UnitAuras or {}
+_G.__openAuras = {}      -- spell name -> true: never hidden, even in a fight
+function C_UnitAuras.GetAuraDataBySpellName(unit, name, filter)
+	if _G.__aurasRestricted and not _G.__openAuras[name] then return nil end
+	for i = 1, 40 do
+		local n, icon = UnitAura(unit, i, filter)
+		if not n then return nil end
+		if n == name then return { name = n, icon = icon } end
 	end
 end
 
@@ -5822,6 +5856,11 @@ if _G.__flavour == "camelot" then
 	C_Secrets = C_Secrets or {}
 	function C_Secrets.ShouldAurasBeSecret()
 		return _G.__aurasRestricted == true
+	end
+	-- Per spell: a few spells' auras stay readable in a fight.
+	function C_Secrets.ShouldSpellAuraBeSecret(id)
+		return _G.__aurasRestricted == true
+			and not _G.__openAuras[C_Spell.GetSpellName(id) or ""]
 	end
 	-- Per aura (SecretPredicateAPIDocumentation): one aura can be secret while
 	-- the rest are not. __secretAuraIndex[unit] = index marks just that one.
@@ -14638,6 +14677,83 @@ check(bar.buttons[11].count:GetText() == "",
 	.. " with the departed stack's number, so HasAction is asked first")
 check(bar.buttons[6]:GetChecked() == true, "current action reads as active")
 check(bar.buttons[6].glow:IsShown(), "active action lights its glow")
+
+section("buffs to keep up (#42)", function()
+	local acts, player = _G.__actions, _G.__auras.player
+	local savedAuras = player.HELPFUL
+	local b1, b2, b7 = bar.buttons[1], bar.buttons[2], bar.buttons[7]
+	local function lit(b) return b.glow:IsShown() end
+	local function auras(...)
+		player.HELPFUL = {}
+		for i, name in ipairs({ ... }) do
+			player.HELPFUL[i] = { name, 1, 0, nil, 1800, nil, "player", true }
+		end
+		fire("UNIT_AURA", "player")
+	end
+	local function row(name)
+		for _, leaf in pairs(A.Options:Build().args.actionbars.args.keepUp.args) do
+			if leaf.type == "toggle" and leaf.name == name then return leaf end
+		end
+	end
+	acts[1].spell, acts[2].spell, acts[2].macro = 10157, 168, true
+	acts[7].spell = 133
+	auras()
+
+	check(row("Arcane Intellect") and not row("Fireball"),
+		"the options list the helpful spells on the bars and not the harmful ones")
+	check(not row("Frost Armor"), "a self-only armour isn't helpful to the client")
+	auras("Frost Armor")
+	check(row("Frost Armor") ~= nil, "but is listed while it's on you, from a macro too")
+	auras()
+	check(not lit(b1) and not lit(b2), "nothing glows until a buff is picked")
+
+	local leaf = row("Arcane Intellect")
+	leaf.set(A.OptionsControls.Info(leaf), true)
+	check(leaf.get(A.OptionsControls.Info(leaf)) == true, "picking it reads back as on")
+	check(lit(b1) and not lit(b2) and not lit(b7), "a picked buff you lack lights its button only")
+	local r, g = b1.glow:GetVertexColor()
+	local gold = A.Palette.c.buffMissing
+	check(r == gold[1] and g == gold[2], "in gold, not the active blue")
+	check(b1:GetChecked() == false, "without reading as active")
+	auras("Arcane Intellect")
+	check(not lit(b1), "casting it puts the light out")
+	auras()
+	check(lit(b1), "and it lights again when it runs out")
+	auras("Arcane Brilliance")
+	check(not lit(b1), "the group version counts")
+
+	auras()
+	A:GetModule("actionbars"):SetKeepUp("Frost Armor", true)
+	check(lit(b2), "a macro's button lights too")
+	_G.__units.player.dead = true
+	fire("PLAYER_DEAD")
+	check(not lit(b1) and not lit(b2), "nothing glows while you're dead")
+	_G.__units.player.dead = false
+	fire("PLAYER_ALIVE")
+	check(lit(b1), "and it does once you're back")
+
+	if C_Secrets then
+		_G.__aurasRestricted = true
+		_G.__openAuras["Frost Armor"] = true
+		fire("ADDON_RESTRICTION_STATE_CHANGED", 0, 2)
+		tick(0.05)
+		check(not lit(b1), "a buff the client hides doesn't glow in a fight")
+		check(lit(b2), "one it leaves readable still does")
+		_G.__openAuras["Frost Armor"] = nil
+		_G.__aurasRestricted = false
+		fire("ADDON_RESTRICTION_STATE_CHANGED", 0, 0)
+		tick(0.05)
+		check(lit(b1), "and the glow is back after the fight")
+	end
+
+	leaf.set(A.OptionsControls.Info(leaf), false)
+	A:GetModule("actionbars"):SetKeepUp("Frost Armor", false)
+	check(not lit(b1) and next(A.Config:Module("actionbars").keepUp) == nil,
+		"unpicking puts it out and leaves nothing behind in the profile")
+	acts[1].spell, acts[2].spell, acts[2].macro, acts[7].spell = nil, nil, nil, nil
+	player.HELPFUL = savedAuras
+	fire("UNIT_AURA", "player")
+end)
 
 check(_G.__overrides["1"] == "AetherUIBar1Button1"
 	and _G.__overrides["SHIFT-BUTTON4"] == "AetherUIBar1Button2",

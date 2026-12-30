@@ -226,11 +226,95 @@ local function UpdateUsable(b)
 	end
 end
 
+-- ---------------------------------------------------------------------------
+-- buffs to keep up (#42)
+-- ---------------------------------------------------------------------------
+
+-- A buff and its group version, by first rank: having either counts as having
+-- both. The names come from the client, so this works in every language.
+local GROUP_BUFFS = {
+	{ 1459, 23028 },    -- Arcane Intellect, Arcane Brilliance
+	{ 1126, 21849 },    -- Mark, Gift of the Wild
+	{ 1243, 21562 },    -- Power Word, Prayer of Fortitude
+	{ 14752, 27681 },   -- Divine Spirit, Prayer of Spirit
+	{ 976, 27683 },     -- Shadow Protection, Prayer of Shadow Protection
+	{ 19740, 25782 },   -- Blessing, Greater Blessing of Might
+	{ 19742, 25894 },   -- Wisdom
+	{ 20217, 25898 },   -- Kings
+	{ 1038, 25895 },    -- Salvation
+	{ 20911, 25899 },   -- Sanctuary
+	{ 19977, 25890 },   -- Light
+}
+local groupTwin    -- name -> { name, id } of the other version
+
+local function GroupTwin(name)
+	if not groupTwin then
+		groupTwin = {}
+		for _, pair in ipairs(GROUP_BUFFS) do
+			local one, all = C_Spell.GetSpellName(pair[1]), C_Spell.GetSpellName(pair[2])
+			if one and all then
+				groupTwin[one] = { name = all, id = pair[2] }
+				groupTwin[all] = { name = one, id = pair[1] }
+			end
+		end
+	end
+	return groupTwin[name]
+end
+
+--- The spell on an action slot, a macro's included: its id and name.
+local function ActionSpell(action)
+	if not HasAction(action) then return nil end
+	local kind, id, sub = GetActionInfo(action)
+	if not id or not (kind == "spell" or (kind == "macro" and sub == "spell")) then return nil end
+	local name = C_Spell.GetSpellName(id)
+	if not name then return nil end
+	return id, name
+end
+
+--- Is this one buff on you? True, false, or nil when the client won't say.
+--
+--  WoW Forever hides most auras in a fight, and there a hidden buff and a
+--  missing one both read as nothing (RequiresNonSecretAura). So the client is
+--  asked first whether this spell's aura is hidden.
+local function HasBuff(id, name)
+	if C_Secrets and C_Secrets.ShouldSpellAuraBeSecret
+		and C_Secrets.ShouldSpellAuraBeSecret(id) then return nil end
+	local aura = C_UnitAuras.GetAuraDataBySpellName("player", name, "HELPFUL")
+	if A.IsSecret(aura) then return nil end
+	return aura ~= nil
+end
+
+--- The same, counting its group version.
+local function BuffUp(id, name)
+	local up = HasBuff(id, name)
+	local twin = not up and GroupTwin(name)
+	if not twin then return up end
+	local other = HasBuff(twin.id, twin.name)
+	if other then return true end
+	if up == nil or other == nil then return nil end
+	return false
+end
+
+--- Does this slot hold a picked buff that has run out? Only when we know: a
+--  hidden buff doesn't light, and nor does anything while you're dead.
+local function BuffMissing(action)
+	local picked = A.Config:Module("actionbars").keepUp
+	if not picked or not next(picked) then return false end
+	local id, name = ActionSpell(action)
+	if not id or not picked[name] or UnitIsDeadOrGhost("player") then return false end
+	return BuffUp(id, name) == false
+end
+
 local function UpdateState(b)
 	local action = ButtonAction(b)
 	local active = HasAction(action) and (IsCurrentAction(action) or IsAutoRepeatAction(action))
+	b._buffMissing = BuffMissing(action)
 	b:SetChecked(active and true or false)
-	b:SetActive(active and true or false, Palette.c.cast[1])
+	if b._buffMissing and not active then
+		b:SetActive(true, Palette.c.buffMissing)
+	else
+		b:SetActive(active and true or false, Palette.c.cast[1])
+	end
 end
 
 --- The swipe and the countdown, drawn without ever reading a number.
@@ -1944,6 +2028,40 @@ local function ForEachAction(fn)
 	end
 end
 
+--- Repaint the buttons whose buff has come or gone, and only those: auras
+--  change many times a second in a raid.
+function AB:RefreshBuffs()
+	ForEachAction(function(b)
+		if BuffMissing(ButtonAction(b)) ~= (b._buffMissing or false) then UpdateState(b) end
+	end)
+end
+
+--- The buffs the options page offers, by name: helpful spells on the bars,
+--  anything there that is on you now, and whatever is already picked. The
+--  client's "helpful" is about who a spell can be cast on, so a shout or an
+--  armour may only qualify by being on you.
+function AB:BuffChoices()
+	local seen, out = {}, {}
+	local function add(name)
+		if not seen[name] then
+			seen[name] = true
+			out[#out + 1] = name
+		end
+	end
+	for name in pairs(A.Config:Module("actionbars").keepUp or {}) do add(name) end
+	ForEachAction(function(b)
+		local id, name = ActionSpell(ButtonAction(b))
+		if id and (C_Spell.IsSpellHelpful(id) or HasBuff(id, name)) then add(name) end
+	end)
+	table.sort(out)
+	return out
+end
+
+function AB:SetKeepUp(name, on)
+	A.Config:Module("actionbars").keepUp[name] = on and true or nil
+	self:RefreshBuffs()
+end
+
 local function ForEachOfKind(kind, fn)
 	for _, bar in ipairs(AB.bars) do
 		if bar.kind == kind then
@@ -2479,6 +2597,19 @@ function AB:RegisterEvents()
 	end)
 	A:RegisterEvent(self, "ACTIONBAR_UPDATE_STATE", function()
 		ForEachAction(UpdateState)
+	end)
+	-- Buffs to keep up. Death and release change the answer without an aura
+	-- changing. So does WoW Forever hiding or showing auras, and that takes
+	-- effect only after its event has gone round, so it's read a frame later.
+	local function buffs() AB:RefreshBuffs() end
+	A:RegisterEvent(self, "UNIT_AURA", function(_, _, unit)
+		if unit == "player" then buffs() end
+	end)
+	A:RegisterEvent(self, "PLAYER_DEAD", buffs)
+	A:RegisterEvent(self, "PLAYER_ALIVE", buffs)
+	A:RegisterEvent(self, "PLAYER_UNGHOST", buffs)
+	A:RegisterEvent(self, "ADDON_RESTRICTION_STATE_CHANGED", function()
+		C_Timer.After(0, buffs)
 	end)
 	A:RegisterEvent(self, "UPDATE_BINDINGS", function()
 		AB:ApplyBindings()

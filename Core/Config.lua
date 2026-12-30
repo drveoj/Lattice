@@ -335,6 +335,9 @@ Config.defaults = {
 				-- `rest`, `combat` and `hoverOnly` on a bar (strands brief).
 				tooltips     = true,
 				lockButtons  = true,    -- require a modified click to pick up
+				-- Buffs whose buttons light up when the buff is missing, by the
+				-- spell's name (so every rank is one pick): name -> true.
+				keepUp       = {},
 				emptyAlpha   = 0.25,
 				hideBlizzard = true,
 				-- Every bar is its own thing with a fixed source. Bars 1-6 map onto

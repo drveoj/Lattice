@@ -863,8 +863,22 @@ local function ActionBarsGroup()
 		emptyAlpha = range(L.options.action_bars.empty_alpha.name, nil, at("emptyAlpha"), 0, 1, 0.05),
 	}
 
+	-- BUFFS TO KEEP UP: a switch per buff on the bars, listed as the window
+	-- opens. An unpicked buff is stored as nothing, which is its default.
+	local AB = A:GetModule("actionbars")
+	local keepUp = { note = note(L.options.action_bars.keep_up.note) }
+	if A.isCamelot then
+		keepUp.fights = note(L.options.action_bars.keep_up.note_forever)
+	end
+	for i, name in ipairs(AB:BuffChoices()) do
+		local leaf = toggle(name, nil, { "modules", "actionbars", "keepUp", name })
+		leaf.set = function(_, on) AB:SetKeepUp(name, on) end
+		keepUp["buff" .. i] = leaf
+	end
+
 	local args = {
 		shared = group(L.options.action_bars.shared, shared, { inline = true }),
+		keepUp = group(L.options.action_bars.keep_up.header, keepUp, { inline = true }),
 		pagingNote = note(A.Hi(L.options.action_bars.paging_note) .. " "
 			.. L.options.action_bars.paging_note_rest),
 	}

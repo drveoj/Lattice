@@ -708,6 +708,14 @@ L["options.action_bars.font_delta.name"] = "Text size offset"
 L["options.action_bars.hide_blizzard.name"] = "Hide Blizzard's bars"
 L["options.action_bars.hide_blizzard.desc"] =
 	"Switching this back off brings Blizzard's bars back fully after a /reload."
+L["options.action_bars.keep_up.header"] = "Buffs to keep up"
+L["options.action_bars.keep_up.note"] =
+	"Pick a buff and its button glows gold when you don't have it. The list "
+		.. "is the spells on your bars. If a buff isn't listed, cast it and open "
+		.. "this page again."
+L["options.action_bars.keep_up.note_forever"] =
+	"In a fight the game hides most buffs from addons. Those buttons don't "
+		.. "glow until the fight ends."
 L["options.action_bars.lock_buttons.name"] = "Lock buttons"
 L["options.action_bars.padding.name"] = "Panel padding"
 L["options.action_bars.paging_note"] = "There is no paging."

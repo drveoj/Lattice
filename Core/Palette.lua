@@ -333,6 +333,9 @@ local SEMANTIC = {
 	auraTimer     = C(255, 255, 255),
 	auraStack     = C(240, 217, 168),
 	auraStackInk  = C( 16,  16,  20),
+	-- The glow on an action button whose buff has run out. Gold, because the
+	-- active glow is blue and out of range is red.
+	buffMissing   = C(255, 210, 110),
 
 	-- messages
 	info     = C(164, 216, 245),
