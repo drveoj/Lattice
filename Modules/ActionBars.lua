@@ -892,8 +892,12 @@ local function LayoutBar(bar)
 		-- ours to do. It keeps its last position until the fight ends.
 		if not (b.__aetherAdopted and InCombatLockdown()) then
 			b:SetSize(size, size)
-			b:ClearAllPoints()
-			b:SetPoint("TOPLEFT", bar.header, "TOPLEFT", col * (size + gap), -row * (size + gap))
+			-- The widget's own methods where Edit Mode has replaced them: the
+			-- leave button is one of its systems (see AdoptButton).
+			local clear = b.ClearAllPointsBase or b.ClearAllPoints
+			local place = b.SetPointBase or b.SetPoint
+			clear(b)
+			place(b, "TOPLEFT", bar.header, "TOPLEFT", col * (size + gap), -row * (size + gap))
 			if stack then
 				local spec = bar.specs and bar.specs[i]
 				local over = (spec and spec.label == "extra") and 1 or 3
@@ -969,6 +973,11 @@ AB.EXTRA_DRIVER = EXTRA_DRIVER
 --  it in the dispatcher, and the gamepad ones then threw on a secret cooldown
 --  in the first fight. So it hangs off a holder that starts hidden and that
 --  only the secure driver shows.
+--
+--  THE LEAVE BUTTON IS AN EDIT MODE SYSTEM. Its SetPoint, ClearAllPoints,
+--  SetScale, SetShown and Hide are Edit Mode's, and write Edit Mode's state
+--  under our taint (EditModeSystemTemplates.lua:9-37, :117-172), so it is driven
+--  only through the widget's own: the Base ones, A.HideFrame, A.SetFrameShown.
 local function AdoptButton(bar, spec)
 	local f
 	for _, name in ipairs(spec.names) do
@@ -979,6 +988,12 @@ local function AdoptButton(bar, spec)
 
 	local cfg = A.Config:Module("actionbars")
 	local driven = spec.label == "extra" and AB.ExtraDriven()
+	-- Its OnShow and OnHide re-lay Blizzard's action bars (:2329-2335), from our
+	-- call. Gone before anything here can change whether it is in view.
+	if spec.label == "taxi" then
+		f:SetScript("OnShow", nil)
+		f:SetScript("OnHide", nil)
+	end
 	if driven then
 		local holder = CreateFrame("Frame", nil, bar.header, "SecureHandlerStateTemplate")
 		holder:Hide()
@@ -989,7 +1004,8 @@ local function AdoptButton(bar, spec)
 	else
 		f:SetParent(bar.header)
 	end
-	f:ClearAllPoints()
+	local clear = f.ClearAllPointsBase or f.ClearAllPoints
+	clear(f)
 	f:SetSize(cfg.size, cfg.size)
 
 	-- The extra action button wears a large ornate ring that reads as a foreign
@@ -1016,7 +1032,7 @@ local function AdoptButton(bar, spec)
 
 	-- Adopted down. Nothing here is on screen until the game says it has a job.
 	-- A driven one keeps its own shown flag: its holder is what's down.
-	if not driven then f:Hide() end
+	if not driven then A.HideFrame(f) end
 	f.__aetherAdopted = true
 	f.__aetherWanted = false
 	return f
@@ -1258,7 +1274,7 @@ local function UpdateExtraBars()
 						local want = spec.relevant() or false
 						if b.__aetherWanted ~= want then
 							b.__aetherWanted = want
-							b:SetShown(want)
+							A.SetFrameShown(b, want)
 						end
 					end
 				end
@@ -1275,7 +1291,7 @@ local function UpdateExtraBars()
 					if want and bar.cfg.enabled ~= false then any = true end
 					if b.__aetherWanted ~= want and not InCombatLockdown() then
 						b.__aetherWanted = want
-						b:SetShown(want)
+						A.SetFrameShown(b, want)
 					end
 				end
 				-- The dock holds secure buttons, so it is protected too.

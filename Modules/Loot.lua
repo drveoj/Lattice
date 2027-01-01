@@ -281,7 +281,8 @@ function Loot:SilenceBlizzard(on)
 	if not lf then return end
 	if on then
 		lf:UnregisterAllEvents()
-		if lf:IsShown() then lf:Hide() end
+		-- An Edit Mode system on Forever, so not its own Hide.
+		if lf:IsShown() then A.HideFrame(lf) end
 		-- Forever parents the master loot list to LootFrame, which never shows
 		-- now (ElvUI's Loot.lua:392).
 		local ml = _G.MasterLooterFrame

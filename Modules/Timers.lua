@@ -79,10 +79,10 @@ local function HideBlizzard()
 		if not f.__aetherMirrorHook and f.HookScript then
 			f.__aetherMirrorHook = true
 			f:HookScript("OnShow", function(self)
-				if TM.enabled then self:Hide() end
+				if TM.enabled then A.HideFrame(self) end
 			end)
 		end
-		if f.Hide then f:Hide() end
+		if f.Hide then A.HideFrame(f) end
 	end
 end
 
@@ -90,7 +90,7 @@ end
 local function RestoreBlizzard()
 	local box = _G.MirrorTimerContainer
 	if box and box.ShouldShow and box.SetShown then
-		box:SetShown(box:ShouldShow())
+		A.SetFrameShown(box, box:ShouldShow())
 	end
 	for i = 1, NumSlots() do
 		local f = _G["MirrorTimer" .. i]

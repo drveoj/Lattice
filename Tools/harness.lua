@@ -3464,6 +3464,54 @@ function _G.__editModeSystem(f)
 	end
 end
 _G.__editModeSystem(MainStatusTrackingBarContainer)
+--- THE WHOLE SET OF OVERRIDES (EditModeSystemTemplates.lua:9-37, :117-172), for
+--  the frames the addon drives rather than only puts away. Blizzard calls these
+--  too, so a call counts only when its caller is not this file.
+_G.__editModeCalls = {}
+function _G.__editModeFull(f)
+	if f.SetPointBase then return end
+	local function note(method)
+		-- 1 is this function, 2 the override, 3 whoever called the override.
+		local src = debug.getinfo(3, "S").source
+		if src:find("harness.lua", 1, true) then return end
+		local calls = _G.__editModeCalls
+		calls[#calls + 1] = { frame = f:GetName(), method = method,
+			where = debug.traceback("", 3) }
+	end
+	f.SetScaleBase, f.SetPointBase = f.SetScale, f.SetPoint
+	f.ClearAllPointsBase, f.HideBase = f.ClearAllPoints, f.Hide
+	-- The widget's own. This mock's SetShown calls self:Hide, which would be
+	-- the override; the client's does not.
+	function f:SetShownBase(on)
+		if on then self:Show() else self:HideBase() end
+	end
+	function f:SetScale(new)
+		note("SetScale")
+		local old = self:GetScale()
+		self:SetScaleBase(new)
+		if old == new then return end
+		for i = 1, self:GetNumPoints() do
+			local p, rel, relP, x, y = self:GetPoint(i)
+			self:SetPoint(p, rel, relP, x * old / new, y * old / new)
+		end
+	end
+	function f:SetPoint(...)
+		note("SetPoint")
+		self:SetPointBase(...)
+	end
+	function f:ClearAllPoints()
+		note("ClearAllPoints")
+		self:ClearAllPointsBase()
+	end
+	function f:SetShown(on)
+		note("SetShown")
+		if on then self:Show() else self:Hide() end
+	end
+	function f:Hide()
+		note("Hide")
+		self:HideBase()
+	end
+end
 --- A FRAME THE CLIENT HAS PUT OUT OF REACH, and its whole subtree with it.
 --
 --  SetForbidden is real and this game uses it on ordinary windows, not only on
@@ -3585,6 +3633,16 @@ end
 -- from the frame.
 _G.__taxiButton = CreateFrame("Button", "MainMenuBarVehicleLeaveButton", UIParent)
 _G.__taxiButton:Show()
+-- An Edit Mode system on both clients (VehicleLeaveButton.xml:4), whose OnShow
+-- and OnHide re-lay the action bars (EditModeSystemTemplates.lua:2329-2335).
+-- Once the button is ours that must never happen, so each one is counted.
+_G.__editModeFull(_G.__taxiButton)
+_G.__leaveRelayouts = 0
+for _, s in ipairs({ "OnShow", "OnHide" }) do
+	_G.__taxiButton:SetScript(s, function()
+		_G.__leaveRelayouts = _G.__leaveRelayouts + 1
+	end)
+end
 _G.__onTaxi = false
 function UnitOnTaxi(u) return u == "player" and _G.__onTaxi or false end
 
@@ -8188,6 +8246,12 @@ for _, n in ipairs({ "MainActionBar", "MainMenuBar", "MultiBarBottomLeft",
 	"MinimapCluster" }) do
 	if type(_G[n]) == "table" and _G[n].Hide then _G.__editModeSystem(_G[n]) end
 end
+-- Edit Mode systems on Forever only (Mainline/MirrorTimer.xml:57,
+-- Mainline/LootFrame.xml:116); Era's loot window is a plain frame.
+if _G.__flavour == "camelot" then
+	_G.__editModeFull(_G.MirrorTimerContainer)
+	_G.__editModeFull(_G.LootFrame)
+end
 -- The bars must not take HideBase either: it reaches the protected
 -- SetShownBase and is blocked at the next combat change
 -- (EUI_ActionBars_Disposal.lua:42-50). Only a hidden parent is safe.
@@ -8716,6 +8780,26 @@ local function check(cond, msg)
 	else
 		fail(msg)
 	end
+end
+
+--- Fail on any override our code has run on this frame since it was last asked,
+--  or on any frame if none is named (see __editModeFull). Reported once each.
+function _G.__editModeClean(name, what)
+	local kept, bad, where = {}, {}, nil
+	for _, c in ipairs(_G.__editModeCalls) do
+		if name and c.frame ~= name then
+			kept[#kept + 1] = c
+		else
+			local key = c.frame .. ":" .. c.method
+			if not bad[key] then bad[#bad + 1] = key end
+			bad[key] = (bad[key] or 0) + 1
+			where = where or c.where
+		end
+	end
+	_G.__editModeCalls = kept
+	for i, key in ipairs(bad) do bad[i] = key .. " x" .. bad[key] end
+	check(#bad == 0, what .. " runs none of Edit Mode's overrides"
+		.. (#bad > 0 and (" (" .. table.concat(bad, ", ") .. ")" .. where) or ""))
 end
 
 --- A block of checks that cannot take the rest of the suite down with it.
@@ -15490,6 +15574,24 @@ do
 	check(extra.buttons[1]:GetParent() == extra.header, "it is reparented onto our dock")
 	check(extra.buttons[1].__aetherAdopted, "and marked, so layout leaves it alone in combat")
 
+	-- EDIT MODE. The leave button is one of its systems, and every override we
+	-- run on it writes Edit Mode's state under our taint.
+	local LEAVE = "MainMenuBarVehicleLeaveButton"
+	local function clean(what)
+		_G.__editModeClean(LEAVE, what)
+		check(_G.__leaveRelayouts == 0, what .. " never re-lays Blizzard's bars ("
+			.. _G.__leaveRelayouts .. ")")
+		_G.__leaveRelayouts = 0
+	end
+	clean("adopting the leave button, and every layout since,")
+	check(not _G.__taxiButton:GetScript("OnShow") and not _G.__taxiButton:GetScript("OnHide"),
+		"its OnShow and OnHide, which re-lay Blizzard's bars, are gone")
+	A:Reconfigure()
+	clean("laying the extra bar out")
+	check(_G.__taxiButton:GetNumPoints() == 1
+		and select(2, _G.__taxiButton:GetPoint(1)) == extra.header,
+		"and the leave button is still anchored once, to our dock")
+
 	-- Visibility comes from the game, not from the frame. Blizzard's button is
 	-- :Show()n from the start and only invisible because its bar is hidden, so
 	-- trusting IsShown() put an empty square on screen permanently.
@@ -15504,11 +15606,13 @@ do
 	tick(0.1)
 	check(extra.dock:IsShown() and _G.__taxiButton:IsShown(),
 		"boarding a taxi brings both up")
+	clean("boarding a taxi")
 
 	_G.__onTaxi = false
 	tick(0.1)
 	check(not extra.dock:IsShown() and not _G.__taxiButton:IsShown(),
 		"and landing puts them away again")
+	clean("landing")
 
 	-- Switched off, a taxi does not bring it back: the 10 Hz check showed it
 	-- for the game's say-so whatever the switch said.
@@ -15593,6 +15697,9 @@ do
 	tick(0.1)
 	check(not extra.dock:IsShown(),
 		"a button that shows itself for its own reasons does not open the dock")
+	-- Blizzard's own UpdateShownState, which runs as Edit Mode closes.
+	_G.__taxiButton:SetShown(false)
+	clean("Blizzard showing and hiding the button itself")
 
 	-- it has to be placeable, which means visible while you are placing it
 	check(A.Movers.registry.barextra ~= nil, "the extra bar has a mover like any other")
@@ -15608,9 +15715,18 @@ do
 	end
 	tick(0.1)
 	check(extra.dock:IsShown(), "and the ticker leaves it alone while you place it")
+	clean("the unlock preview")
+	-- A flight that starts while the bars are unlocked, and ends after.
+	_G.__onTaxi = true
+	tick(0.3)
 	SlashCmdList["AETHERUI"]("lock")
-	tick(0.1)
+	tick(0.3)
+	check(extra.dock:IsShown() and _G.__taxiButton:IsShown(),
+		"locking on a taxi leaves the leave button up")
+	_G.__onTaxi = false
+	tick(0.3)
 	check(not extra.dock:IsShown(), "locking hands it back to the game")
+	clean("locking, on a taxi and off it")
 
 	-- the pet bar has the same problem for a class with no pet out
 	local pet
@@ -32506,6 +32622,7 @@ do
 	check(math.abs(w - 170 * 38 / 60) < 0.5,
 		"the fill is the share of time left (" .. string.format("%.1f", w) .. ")")
 	check(not blizzardShown(), "and Blizzard's own timer is kept out of sight")
+	_G.__editModeClean("MirrorTimerContainer", "keeping Blizzard's breath timer down")
 
 	-- It drains from the client's reading, not from a clock of ours.
 	_G.__mirror.BREATH = 9000
@@ -32545,6 +32662,7 @@ do
 	start("BREATH", 30000, 60000, "Breath")
 	A:SetModuleEnabled("timers", false)
 	check(blizzardShown(), "switching it off shows Blizzard's timer for the one that is running")
+	_G.__editModeClean("MirrorTimerContainer", "giving Blizzard's timer back")
 	A:SetModuleEnabled("timers", true)
 	start("BREATH", 30000, 60000, "Breath")
 	check(not blizzardShown() and TMm.lanes[1]:IsShown(), "and on again it is lanes")
@@ -33093,6 +33211,12 @@ section("loot: our window, where you put it", function()
 	check(LootFrame.__events.LOOT_OPENED, "switched off, Blizzard's loot window hears again")
 	A:SetModuleEnabled("loot", true)
 	check(next(LootFrame.__events) == nil, "and on again, silenced again")
+	-- Switched on with Blizzard's window open.
+	A:SetModuleEnabled("loot", false)
+	LootFrame:Show()
+	A:SetModuleEnabled("loot", true)
+	check(not LootFrame:IsShown(), "Blizzard's window goes if it was open at the time")
+	_G.__editModeClean("LootFrame", "putting Blizzard's loot window away")
 	_G.__loot = {}
 end)
 
@@ -42309,6 +42433,9 @@ check(_G.__editModeHides == 0,
 	"no module, enabled or disabled through the whole run, hid a Blizzard frame"
 	.. " through Edit Mode's override (" .. _G.__editModeHides .. " calls)"
 	.. (_G.__editModeHideWhere and ("\n" .. _G.__editModeHideWhere) or ""))
+_G.__editModeClean(nil, "the rest of the run")
+check(_G.__leaveRelayouts == 0,
+	"and the leave button never re-laid Blizzard's bars (" .. _G.__leaveRelayouts .. ")")
 check(_G.__barHideBase == 0,
 	"and none of Blizzard's bars was hidden with HideBase either, which is blocked"
 	.. " at the next combat change (" .. _G.__barHideBase .. " calls)")

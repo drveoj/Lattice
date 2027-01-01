@@ -638,6 +638,12 @@ function A.HideFrame(f)
 	hide(f)
 end
 
+--- SetShown, for the same reason: Edit Mode's calls its own Hide.
+function A.SetFrameShown(f, shown)
+	local set = f.SetShownBase or f.SetShown
+	set(f, shown)
+end
+
 --- A frame the client can show all it likes, off screen and off events.
 --
 --  NOT :Hide() ALONE. Blizzard's own code calls Show() on these from a
