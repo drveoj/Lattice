@@ -14512,6 +14512,22 @@ fire("DISPLAY_SIZE_CHANGED")
 check(A.pixel > 0 and A.pixel < 4, "pixel scale sane after a resolution change ("
 	.. string.format("%.3f", A.pixel) .. ")")
 
+-- A graphics card reset sends these in the middle of a fight (Joe, 2027-01-01).
+do
+	local real, runs = A.Reconfigure, 0
+	A.Reconfigure = function(self) runs = runs + 1; return real(self) end
+	_G.__inCombat = true
+	fire("DISPLAY_SIZE_CHANGED")
+	fire("UI_SCALE_CHANGED")
+	check(runs == 0, "a display change in combat leaves the frames alone")
+	_G.__inCombat = false
+	fire("PLAYER_REGEN_ENABLED")
+	check(runs == 1, "and is applied once when the fight ends (" .. runs .. ")")
+	fire("PLAYER_REGEN_ENABLED")
+	check(runs == 1, "and not again after the next fight")
+	A.Reconfigure = real
+end
+
 -- ---------------------------------------------------------------------------
 print("== action bars ==")
 

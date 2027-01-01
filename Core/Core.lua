@@ -1390,12 +1390,19 @@ A:RegisterEvent(A, "PLAYER_LOGIN", function()
 	A:RenameNotice()
 end)
 
-A:RegisterEvent(A, "UI_SCALE_CHANGED", function()
-	A:UpdatePixelScale()
-	A:Reconfigure()
-end)
+--- The screen changed size or scale. A graphics card reset sends this too,
+--  mid-fight included, and the unit frames' scale is protected in combat: wait
+--  for the end of it. Its own owner, for the reason profileWatcher has one.
+local displayWatcher = {}
 
-A:RegisterEvent(A, "DISPLAY_SIZE_CHANGED", function()
-	A:UpdatePixelScale()
+local function DisplayChanged()
+	if InCombatLockdown() then
+		A:RegisterEvent(displayWatcher, "PLAYER_REGEN_ENABLED", DisplayChanged)
+		return
+	end
+	A:UnregisterEvent(displayWatcher, "PLAYER_REGEN_ENABLED")
 	A:Reconfigure()
-end)
+end
+
+A:RegisterEvent(displayWatcher, "UI_SCALE_CHANGED", DisplayChanged)
+A:RegisterEvent(displayWatcher, "DISPLAY_SIZE_CHANGED", DisplayChanged)
