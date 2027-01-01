@@ -303,6 +303,8 @@ Config.defaults = {
 				reactionTint  = true,
 				-- Roughly how far away the target is, beside its power bar.
 				showRange     = true,
+				-- Green, amber or red by how many of your spells reach.
+				colourRange   = true,
 			},
 
 			actionbars = {

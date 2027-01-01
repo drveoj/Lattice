@@ -2102,7 +2102,10 @@ function C_Spell.GetSpellInfo(id)
 	local name = s and s[1] or GetSpellInfo(id)
 	return name and { name = name, spellID = id, minRange = r[1], maxRange = r[2] } or nil
 end
+function C_Spell.IsSpellHarmful(id) return _G.__spells[id] and not _G.__spells[id][2] or false end
+_G.__rangeChecks = 0
 function C_Spell.IsSpellInRange(id, unit)
+	_G.__rangeChecks = _G.__rangeChecks + 1
 	local u, r = _G.__units[unit], _G.__spellRange[id]
 	if not (u and u.dist and r) then return nil end
 	-- A spell that can't go on this unit has no answer.
@@ -5357,15 +5360,22 @@ end
 --- Range by item (#43). An item answers only once it has been asked for and has
 --  arrived, and in a fight the client refuses the call on anyone you can't
 --  attack; that is counted. 8149 is left out: an item a client doesn't have
---  never arrives. 33278 is from a later game, so only Forever has it here.
---  __itemRangeNil makes "out of reach" nil rather than false.
-local ITEM_YARDS = { [15826] = 5, [17626] = 10, [1251] = 15, [1191] = 20, [21519] = 20,
-	[13289] = 25, [835] = 30, [1180] = 30, [18904] = 35, [4945] = 40, [1713] = 40,
-	[33278] = _G.__flavour == "camelot" and 8 or nil }
+--  never arrives. __itemRangeNil makes "out of reach" nil rather than false.
+--  __itemsAsked is every request made, and __itemsAtOnce the most ever waiting;
+--  tick() answers them, as the server would a moment later.
+local ITEM_YARDS = { [15826] = 5, [17626] = 10, [1251] = 15, [4559] = 15, [1191] = 20, [21519] = 20,
+	[13289] = 25, [835] = 30, [1180] = 30, [18904] = 35, [4945] = 40, [1713] = 40 }
 local itemLoaded, itemWanted = {}, {}
+_G.__itemsAsked = {}
+_G.__itemsAtOnce = 0
+function C_Item.DoesItemExistByID() return true end
 _G.__itemRangeRefused, _G.__itemRangeOff, _G.__itemRangeNil = 0, false, false
 function C_Item.IsItemDataCachedByID(id) return itemLoaded[id] == true end
-function C_Item.RequestLoadItemDataByID(id) itemWanted[#itemWanted + 1] = id end
+function C_Item.RequestLoadItemDataByID(id)
+	itemWanted[#itemWanted + 1] = id
+	_G.__itemsAsked[#_G.__itemsAsked + 1] = id
+	_G.__itemsAtOnce = math.max(_G.__itemsAtOnce, #itemWanted)
+end
 function _G.__deliverItems(fire)
 	local ids = itemWanted
 	itemWanted = {}
@@ -5375,6 +5385,7 @@ function _G.__deliverItems(fire)
 	end
 end
 function C_Item.IsItemInRange(id, unit)
+	_G.__rangeChecks = _G.__rangeChecks + 1
 	if InCombatLockdown() and not UnitCanAttack("player", unit) then
 		_G.__itemRangeRefused = _G.__itemRangeRefused + 1
 		return nil
@@ -8648,6 +8659,7 @@ end
 
 local function tick(dt)
 	time = time + dt
+	_G.__deliverItems(fire)
 	local fn = pump:GetScript("OnUpdate")
 	if fn then
 		local ok, err = pcall(fn, pump, dt)
@@ -14855,15 +14867,51 @@ section("distance to the target (#43)", function()
 		tick(0.1)
 		return fs:GetText()
 	end
+	-- The spellbook is read at most every two seconds.
+	local function respell() fire("SPELLS_CHANGED") tick(2) end
+	local function colour(token)
+		local r, g, b = fs:GetTextColor()
+		local c = A.Palette.c[token]
+		return r == c[1] and g == c[2] and b == c[3]
+	end
 	t.exists, t.canAttack = true, true
 	fire("PLAYER_TARGET_CHANGED")
 
-	-- Asked for as it's needed, a few passes until each rung has an item or has
-	-- run out of ones to try.
-	for _ = 1, 3 do at(3) _G.__deliverItems(fire) end
+	-- 2.8.0 asked for some seventy items in one go, half of them from later
+	-- games. One at a time, spaced out, original game only.
+	for _ = 1, 40 do at(3) tick(0.5) end
+	check(_G.__itemsAtOnce == 1, "never more than one item asked for at once (" .. _G.__itemsAtOnce .. ")")
+	local later, twice, seen = 0, 0, {}
+	for _, id in ipairs(_G.__itemsAsked) do
+		if id > 22000 then later = later + 1 end
+		if seen[id] then twice = twice + 1 end
+		seen[id] = true
+	end
+	check(later == 0 and twice == 0, "none from a later game, and none twice")
+	check(#_G.__itemsAsked <= 32, "and only a few in all (" .. #_G.__itemsAsked .. ")")
+	local before = #_G.__itemsAsked
+	for _ = 1, 20 do at(3) end
+	check(#_G.__itemsAsked == before, "once they're in, it stops asking")
+
+	-- Standing still costs two checks a tick, however long the ladder is.
+	at(23)
+	_G.__rangeChecks = 0
+	for _ = 1, 10 do at(23) end
+	check(_G.__rangeChecks <= 20, "holding a distance is two checks a tick (" .. _G.__rangeChecks .. " in ten)")
+
+	-- The client sends SPELLS_CHANGED in bursts.
+	local reads = 0
+	local was1 = C_Spell.IsSpellHarmful
+	book[1] = 133
+	C_Spell.IsSpellHarmful = function(...) reads = reads + 1 return was1(...) end
+	for _ = 1, 10 do fire("SPELLS_CHANGED") at(23) end
+	check(reads <= 1, "a burst of spell changes reads the spellbook once (" .. reads .. ")")
+	C_Spell.IsSpellHarmful = was1
+	book[1] = nil
+	respell()
+
 	check(at(3) == "0-5 yd", "an enemy next to you (" .. tostring(fs:GetText()) .. ")")
-	check(at(9) == (_G.__flavour == "camelot" and "8-10 yd" or "5-10 yd"),
-		"a client with a later game's items gets the narrower band (" .. fs:GetText() .. ")")
+	check(colour("textDim"), "with no ranged spells it has no colour")
 	check(at(23) == "20-25 yd", "it follows as they move, with no event")
 	_G.__itemRangeNil = true
 	check(at(23) == "20-25 yd", "the same if the client says nothing instead of no")
@@ -14876,7 +14924,7 @@ section("distance to the target (#43)", function()
 	t.canAttack = false
 	check(at(23) == "", "a friend in a fight shows nothing without a spell to ask")
 	book[1] = 10157
-	fire("SPELLS_CHANGED")
+	respell()
 	check(at(23) == "0-30 yd", "and a rough answer with one (" .. tostring(fs:GetText()) .. ")")
 	check(at(33) == "30+ yd", "either side of it")
 	check(_G.__itemRangeRefused == 0, "without ever making the call the client refuses")
@@ -14901,13 +14949,31 @@ section("distance to the target (#43)", function()
 	t.canAttack = true
 	_G.__itemRangeOff = true
 	book[2] = 133
-	fire("SPELLS_CHANGED")
+	respell()
 	check(at(20) == "0-35 yd", "with no item answers, a harmful spell is asked")
 	_G.__spellRange[133] = { 8, 35 }
-	fire("SPELLS_CHANGED")
+	respell()
 	check(at(20) == "", "but not one with a minimum range, where no could mean too close")
 	_G.__spellRange[133] = { 0, 35 }
 	_G.__itemRangeOff = false
+
+	-- Coloured by how many of your spells reach: here one of 35 and one of 20.
+	_G.__spells[2136], _G.__spellRange[2136] = { "Fire Blast", false }, { 0, 20 }
+	book[3] = 2136
+	respell()
+	check(at(18) == "15-20 yd" and colour("friendly"), "green when they all reach")
+	check(at(33) == "30-35 yd" and colour("neutral"), "amber when only some do")
+	check(at(38) == "35-40 yd" and colour("danger"), "red when none does")
+	check(at(60) == "40+ yd" and colour("danger"), "and red past the end")
+	fire("PLAYER_TARGET_CHANGED")
+	check(colour("danger"), "a repaint of the capsule keeps it")
+	local tint = A.Options:Build().args.unitframes.args.colourRange
+	tint.set(A.OptionsControls.Info(tint), false)
+	check(at(38) == "35-40 yd" and colour("textDim"), "the setting turns the colour off")
+	tint.set(A.OptionsControls.Info(tint), true)
+	check(at(38) == "35-40 yd" and colour("danger"), "and back on")
+	book[3], _G.__spells[2136], _G.__spellRange[2136] = nil, nil, nil
+	respell()
 
 	-- Written on change only: a same-value write on a fast tick flashed in game.
 	at(23)
@@ -14935,8 +15001,8 @@ section("distance to the target (#43)", function()
 	check(at(23) == "20-25 yd", "and back on")
 
 	book[1], book[2], t.dist = nil, nil, nil
+	respell()
 	t.exists, t.canAttack = was[1], was[2]
-	fire("SPELLS_CHANGED")
 	fire("PLAYER_TARGET_CHANGED")
 end)
 

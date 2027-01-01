@@ -1793,6 +1793,10 @@ L["options.unit_frames.show_range.desc"] =
 	"Roughly how far away your target is, like 20-25 yd. It's exact for people "
 		.. "in your group, outside dungeons and raids. In a fight, other friendly "
 		.. "targets only show one if you have a spell you can cast on them."
+L["options.unit_frames.colour_range.name"] = "Colour the distance"
+L["options.unit_frames.colour_range.desc"] =
+	"Green when all your ranged spells reach, amber when only some do, red "
+		.. "when you're out of range."
 L["unit_frames.range.exact"] = "%d yd"
 L["unit_frames.range.between"] = "%d-%d yd"
 L["unit_frames.range.beyond"] = "%d+ yd"

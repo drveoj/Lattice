@@ -894,6 +894,13 @@ local function UpdateOrb(f)
 	end
 end
 
+--- The distance in its colour: how much of what you can cast reaches, or the
+--  plain grey when that's unknown or the setting is off.
+local REACH = { all = "friendly", some = "neutral", none = "danger" }
+local function ColourRange(f)
+	W.Color(f.range, Palette.c[REACH[f._rangeReach] or "textDim"])
+end
+
 local function UpdateSkin(f)
 	local c = Palette.c
 	local tint = A.Config:Module("unitframes").reactionTint ~= false
@@ -907,7 +914,7 @@ local function UpdateSkin(f)
 		W.Color(f.name, c.text)
 	end
 	W.Color(f.sub, c.textDim)
-	if f.range then W.Color(f.range, c.textDim) end
+	if f.range then ColourRange(f) end
 	-- The skin's track white, not the literal one. These two were the last pair
 	-- of hardcoded colours on the HUD proper, and being a raw table they also
 	-- sat outside the skin-change sweep - so a capsule kept the wash it was
@@ -920,11 +927,13 @@ end
 --  second. Blank on yourself, and when the client won't say.
 local function UpdateRange(f)
 	if not f.range then return end
-	local text = ""
-	if A.Config:Module("unitframes").showRange ~= false then
+	local text, reach = "", nil
+	local cfg = A.Config:Module("unitframes")
+	if cfg.showRange ~= false then
 		local me = UnitIsUnit(f.unit, "player")
 		if A.IsSecret(me) or not me then
-			local near, far = A.Range:Of(f.unit)
+			local near, far
+			near, far, reach = A.Range:Of(f.unit)
 			if far and near == far then
 				text = A.F(L.unit_frames.range.exact, far)
 			elseif far then
@@ -937,6 +946,11 @@ local function UpdateRange(f)
 	if f._rangeText ~= text then
 		f._rangeText = text
 		f.range:SetText(text)
+	end
+	if cfg.colourRange == false then reach = nil end
+	if f._rangeReach ~= reach then
+		f._rangeReach = reach
+		ColourRange(f)
 	end
 end
 
