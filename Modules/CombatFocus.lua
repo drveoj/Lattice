@@ -345,7 +345,7 @@ local function Dress(button, g, size)
 	W.AddMask(icon, button, Media.texture.slotMask, icon)
 	local top = CreateFrame("Frame", nil, button)
 	top:SetAllPoints(button)
-	local timer = W.Text(top, "unitName", "CENTER", nil, math.floor(size * 0.5))
+	local timer = W.Text(top, "unitName", "CENTER", nil, math.max(8, math.floor(size * 0.5)))
 	timer:SetPoint("BOTTOM", button, "BOTTOM", 0, 0)
 	timer:SetTextColor(1, 1, 1)
 	if g.gold then timer:SetTextColor(GOLD[1], GOLD[2], GOLD[3]) end

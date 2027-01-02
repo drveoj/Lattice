@@ -827,6 +827,8 @@ local function newFontString(owner, layer)
 	function f:SetFont(path, size, flags)
 		if type(path) ~= "string" then fail("SetFont path " .. tostring(path)) return end
 		if type(size) ~= "number" then fail("SetFont size " .. tostring(size)) return end
+		-- The client throws on this, and the rest of the caller is lost with it.
+		if size <= 0 then error("FontString:SetFont(): Invalid font height (" .. size .. ")", 2) end
 		if _G.__badFonts and _G.__badFonts[path] then return end
 		-- An explicit font OVERRIDES the object, and keeps overriding it. This
 		-- is the half of inheritance that stops a global remap reaching a
