@@ -190,6 +190,11 @@ Config.defaults = {
 				-- auto | tank | damage | healer.
 				role    = "auto",
 				scale   = 1,
+				-- bottom | top: where the target's part is, under your own or
+				-- over it. The block grows that way when something is targeted.
+				target  = "bottom",
+				-- Spell names, the most wanted first. One not in it goes last.
+				order   = {},
 				-- Spell name -> false for a cooldown left off the row. Anything
 				-- of ten seconds or more is on it until then.
 				cooldowns = {},

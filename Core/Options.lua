@@ -1354,6 +1354,7 @@ end
 --- Combat Focus: when it shows, who it is for, and what is on its cooldown
 --  row - one switch per spell this character has.
 local function CombatFocusGroup()
+	local function cfgCooldowns() return A.Config:Module("combatfocus").cooldowns end
 	local function at(k) return { "modules", "combatfocus", k } end
 	local args = {
 		show = choice(L.options.combat_focus.show.name, L.options.combat_focus.show.desc, at("show"), {
@@ -1363,15 +1364,51 @@ local function CombatFocusGroup()
 			auto = L.options.combat_focus.role.auto, tank = L.options.combat_focus.role.tank,
 			damage = L.options.combat_focus.role.damage, healer = L.options.combat_focus.role.healer,
 		}),
+		target = choice(L.options.combat_focus.target.name, L.options.combat_focus.target.desc, at("target"), {
+			top = L.options.combat_focus.target.top, bottom = L.options.combat_focus.target.bottom,
+		}),
 		scale = range(L.options.combat_focus.scale, nil, at("scale"), 0.7, 1.5, 0.05, { percent = true }),
 		placement = note(A.F(L.options.combat_focus.placement, A.Hi("/lattice unlock"))),
 		cooldownHeader = header(L.options.combat_focus.cooldowns),
 		cooldownNote = note(L.options.combat_focus.cooldowns_note),
 	}
 	local CF = A:GetModule("combatfocus")
-	for i, s in ipairs(CF and CF:CooldownSpells(true) or {}) do
-		args["cooldown" .. i] = toggle(s.name, nil,
-			{ "modules", "combatfocus", "cooldowns", s.name }, { defaultTrue = true })
+	-- A row is a PLACE in the order and asks who is in it, so a move repaints
+	-- the page rather than rebuilding it. One reading of the spellbook does
+	-- for a whole repaint. The paths are what Reset page puts back.
+	local list, when
+	local function spell(i)
+		if when ~= GetTime() then list, when = CF:CooldownSpells(true), GetTime() end
+		return list[i]
+	end
+	local count = CF and #CF:CooldownSpells(true) or 0
+	if count > 0 then
+		args.cooldownsOff = action(L.options.combat_focus.all_off, nil,
+			function() CF:ShowCooldown(nil, false) end)
+		args.cooldownsOff.arg = { path = at("cooldowns") }
+	end
+	for i = 1, count do
+		args[("cooldown%02d"):format(i)] = {
+			type = "toggle", order = next_(), arg = { path = at("order") },
+			name = function()
+				local s = spell(i)
+				return s and ("|T%s:16:16:0:0:64:64:5:59:5:59|t  %s"):format(tostring(s.icon), s.name) or ""
+			end,
+			get = function()
+				local s = spell(i)
+				return s and cfgCooldowns()[s.name] ~= false or false
+			end,
+			set = function(_, on)
+				local s = spell(i)
+				if s then CF:ShowCooldown(s.name, on) end
+			end,
+			canMove = function(by) return spell(i) and spell(i + by) and true or false end,
+			move = function(by)
+				local s = spell(i)
+				when = nil
+				if s then CF:MoveCooldown(s.name, by) end
+			end,
+		}
 	end
 	return group(L.options.combat_focus.combat_focus, args)
 end

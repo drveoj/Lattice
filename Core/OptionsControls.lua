@@ -308,6 +308,32 @@ local function ToggleRow(parent, node, w)
 		C.Write(node, not C.Value(node))
 	end)
 	Tip(r, node)
+	-- One of an ordered list: two arrows, before the ON.
+	if node.move then
+		r.label:SetPoint("RIGHT", r, "RIGHT", -100, 0)
+		r.arrows = {}
+		for i, by in ipairs({ -1, 1 }) do
+			local b = CreateFrame("Button", nil, r)
+			b:SetSize(24, TOGGLE)
+			b:SetPoint("RIGHT", r, "RIGHT", i == 1 and -68 or -42, 0)
+			b.art = b:CreateTexture(nil, "ARTWORK")
+			b.art:SetSize(20, 10)
+			b.art:SetPoint("CENTER", b, "CENTER", 0, 0)
+			b.art:SetTexture(Media.texture.chevron)
+			W.FaceChevron(b.art, by < 0 and "UP" or "DOWN")
+			b:SetScript("OnClick", function()
+				if r.disabled or not node.canMove(by) then return end
+				node.move(by)
+				if C.onChange then C.onChange(node) end
+			end)
+			b:SetScript("OnEnter", function(self)
+				W.Tooltip(self, "ANCHOR_RIGHT", by < 0 and L.options.combat_focus.move_up
+					or L.options.combat_focus.move_down)
+			end)
+			b:SetScript("OnLeave", function() W.HideTooltip() end)
+			b.by, r.arrows[i] = by, b
+		end
+	end
 	function r:Refresh()
 		self:Live()
 		local c = Palette.c
@@ -322,6 +348,9 @@ local function ToggleRow(parent, node, w)
 		self.state:SetText((on and L.common.on or L.common.off):upper())
 		local a = c.accent
 		W.Color(self.state, on and a or { a[1], a[2], a[3], 0.4 })
+		for _, b in ipairs(self.arrows or {}) do
+			b.art:SetVertexColor(a[1], a[2], a[3], node.canMove(b.by) and 0.9 or 0.2)
+		end
 		self.on = on
 	end
 	return r

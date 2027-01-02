@@ -44,6 +44,9 @@ local STANDS_IN_FOR = { "unitframes", "partyframes", "resources", "auras" }
 -- The design's own numbers (v14), in pixels at 1080p.
 local FULL_W, FULL_H = 680, 203
 local REST_H   = 115           -- nothing targeted: the mob's part is gone
+-- The numbers below are for the target on top. With it on the bottom, your
+-- character's part goes up by this and the target's down by that.
+local SELF_UP, MOB_DOWN = 86, 109
 local LEFT_X, LEFT_W   = 12, 320
 local RIGHT_X, RIGHT_W = 352, 316
 local RULE_X   = 341
@@ -981,8 +984,6 @@ function CF:Build()
 	-- fight too, and the core carries the secure buttons and may not.
 	local glass = Glass.CreatePanel(core, { corner = 14, fill = "glassStrong",
 		shadow = A.db.profile.glass.shadow })
-	glass:SetPoint("BOTTOMLEFT", core, "BOTTOMLEFT", 0, 0)
-	glass:SetPoint("BOTTOMRIGHT", core, "BOTTOMRIGHT", 0, 0)
 	glass:SetHeight(FULL_H)
 	glass:SetFrameLevel(core:GetFrameLevel())
 	self.glass = glass
@@ -992,12 +993,15 @@ function CF:Build()
 	art:SetFrameLevel(core:GetFrameLevel() + 3)
 	self.art = art
 
-	self:BuildMob(art)
+	-- The left half's two parts, each on a frame that slides as one.
+	self.mobSide, self.selfSide = CreateFrame("Frame", nil, art), CreateFrame("Frame", nil, art)
+
+	self:BuildMob(self.mobSide)
 	-- The focus's cast sits where the target's does, and needs no target.
 	if A.isCamelot then
-		self.casts.focus = At(CastBar(art, "focus", LEFT_W, 18, GOLD), art, LEFT_X, 66, LEFT_W, 18)
+		self.casts.focus = At(CastBar(self.mobSide, "focus", LEFT_W, 18, GOLD), self.mobSide, LEFT_X, 66, LEFT_W, 18)
 	end
-	self:BuildSelf(art)
+	self:BuildSelf(self.selfSide)
 	self:HookCasts()
 
 	local rule = art:CreateTexture(nil, "ARTWORK")
@@ -1064,7 +1068,8 @@ function CF:Seen()
 end
 
 --- Every spell you have with a cooldown worth a slot: name, id and icon, in
---  spellbook order, the highest rank standing for the rest. `all` keeps the
+--  the player's order and then the spellbook's, the highest rank standing for
+--  the rest. `all` keeps the
 --  ones switched off, for the settings page.
 function CF:CooldownSpells(all)
 	local out, at = {}, {}
@@ -1085,7 +1090,44 @@ function CF:CooldownSpells(all)
 			end
 		end
 	end
+	local place, book = {}, {}
+	for i, name in ipairs(cfg().order or {}) do place[name] = i end
+	for i, s in ipairs(out) do book[s] = i end
+	table.sort(out, function(a, b)
+		local x, y = place[a.name] or math.huge, place[b.name] or math.huge
+		if x ~= y then return x < y end
+		return book[a] < book[b]
+	end)
 	return out
+end
+
+--- Move a cooldown `by` places. The whole order is written, this character's
+--  first: a profile can be shared, and another's spells keep theirs behind.
+function CF:MoveCooldown(name, by)
+	local order, have, at = {}, {}, nil
+	for i, s in ipairs(self:CooldownSpells(true)) do
+		order[i], have[s.name] = s.name, true
+		if s.name == name then at = i end
+	end
+	if not at or not order[at + by] then return false end
+	order[at], order[at + by] = order[at + by], order[at]
+	for _, other in ipairs(cfg().order or {}) do
+		if not have[other] then order[#order + 1] = other end
+	end
+	cfg().order = order
+	self:OnConfigChanged()
+	return true
+end
+
+--- On or off the row; `name` nil for every one of them.
+function CF:ShowCooldown(name, on)
+	local off = cfg().cooldowns
+	for _, s in ipairs(self:CooldownSpells(true)) do
+		if name == nil or s.name == name then
+			if on then off[s.name] = nil else off[s.name] = false end
+		end
+	end
+	self:OnConfigChanged()
 end
 
 function CF:LearnCooldowns()
@@ -1165,11 +1207,12 @@ end
 function CF:LayoutCooldowns()
 	local spells = self:CooldownSpells()
 	local solo = self.mode == "solo"
+	local up = self.below and SELF_UP or 0
 	local most = solo and 12 or 8
 	local n = math.min(#spells, most)
 	self.cdCount = n
 	self.cdTitle:ClearAllPoints()
-	self.cdTitle:SetPoint("TOPLEFT", self.art, "TOPLEFT", RIGHT_X + 2, solo and -94 or -178)
+	self.cdTitle:SetPoint("TOPLEFT", self.art, "TOPLEFT", RIGHT_X + 2, solo and up - 94 or -178)
 	self.cdTitle:SetShown(n > 0)
 	local cols = solo and math.max(2, math.ceil(n / 3)) or most
 	for i = 1, n do
@@ -1179,7 +1222,7 @@ function CF:LayoutCooldowns()
 		f.icon:SetTexture(spells[i].icon)
 		local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
 		if solo then
-			At(f, self.art, RIGHT_X + col * 31, 110 + row * 29)
+			At(f, self.art, RIGHT_X + col * 31, 110 - up + row * 29)
 		else
 			At(f, self.art, RIGHT_X + 66 + col * 31, 171)
 		end
@@ -1233,6 +1276,17 @@ function CF:Layout()
 	wipe(classOf)
 	local core = self.core
 	core:SetScale((A.db.profile.scale or 1) * (cfg().scale or 1))
+	-- Which end the target is at is which end the glass shortens from, so your
+	-- own bars stay put either way.
+	local below = cfg().target ~= "top"
+	self.below = below
+	local up, down = below and SELF_UP or 0, below and MOB_DOWN or 0
+	At(self.selfSide, self.art, 0, -up, FULL_W, FULL_H)
+	At(self.mobSide, self.art, 0, down, FULL_W, FULL_H)
+	self.glass:ClearAllPoints()
+	local end_ = below and "TOP" or "BOTTOM"
+	self.glass:SetPoint(end_ .. "LEFT", core, end_ .. "LEFT", 0, 0)
+	self.glass:SetPoint(end_ .. "RIGHT", core, end_ .. "RIGHT", 0, 0)
 	self.list:SetShown(mode == "list")
 	self.heal:SetShown(mode == "boxes")
 
@@ -1242,8 +1296,8 @@ function CF:Layout()
 	core:SetSize(w, FULL_H)
 
 	local C = self.clicks
-	At(C.player, core, LEFT_X, 143, LEFT_W, 54)
-	At(C.target, core, LEFT_X, 35, LEFT_W, 30)
+	At(C.player, core, LEFT_X, 143 - up, LEFT_W, 54)
+	At(C.target, core, LEFT_X, 35 + down, LEFT_W, 30)
 	Watch(C.player, "unit")
 	Watch(C.target, "unit")
 

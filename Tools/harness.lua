@@ -42862,6 +42862,45 @@ section("combat focus: one block in place of the frames, and the frames back", f
 	check(CF.cdCount == 1 and #CF:CooldownSpells(true) == 2,
 		"one switched off leaves the row and stays on the settings page")
 	c.cooldowns["Shield Wall"] = nil
+	CF:OnConfigChanged()
+	local first = CF:CooldownSpells()[1].name
+	local icon = CF.cooldowns[1].id
+	local tree = A.Options:Build().args.combatfocus.args
+	local top, second = tree.cooldown01, tree.cooldown02
+	check(top.name():find(first, 1, true) and not top.canMove(-1) and top.canMove(1),
+		"the settings page lists them in the row's order")
+	c.order = { "Somebody else's" }
+	second.move(-1)
+	check(second.name():find(first, 1, true) and CF.cooldowns[1].id ~= icon
+		and CF.cooldowns[2].id == icon, "moved up: first on the page and first on the row")
+	check(c.order[3] == "Somebody else's", "and another character's order is kept")
+	tree.cooldownsOff.func()
+	check(CF.cdCount == 0 and not top.get(), "all off empties the row")
+	second.set(nil, true)
+	check(CF.cdCount == 1 and CF.cooldowns[1].id == icon and c.cooldowns[first] == nil,
+		"and one can be put back")
+	top.set(nil, true)
+	local host = CreateFrame("Frame", nil, UIParent)
+	local row = A.OptionsControls.Row(host, top, 340)
+	row:Refresh()
+	row.arrows[1]:GetScript("OnClick")(row.arrows[1])
+	check(CF.cooldowns[2].id == icon, "the first one's up arrow does nothing")
+	row.arrows[2]:GetScript("OnClick")(row.arrows[2])
+	check(CF.cooldowns[1].id == icon, "and its down arrow moves it")
+	c.order = {}
+	CF:OnConfigChanged()
+
+	-- WHICH END THE TARGET IS AT -------------------------------------------
+	local function low(f) local _, _, _, _, y = f:GetPoint(1) return -y end
+	check(c.target == "bottom" and low(CF.mobSide) == 109 and low(CF.selfSide) == -86
+		and CF.glass:GetPoint(1) == "TOPLEFT", "the target is under you, and the block grows down")
+	check(low(CF.clicks.target) == 144 and low(CF.clicks.player) == 57, "the buttons go with them")
+	c.target = "top"
+	CF:OnConfigChanged()
+	check(low(CF.mobSide) == 0 and low(CF.selfSide) == 0 and low(CF.clicks.target) == 35
+		and CF.glass:GetPoint(1) == "BOTTOMLEFT", "or over you, and it grows up")
+	c.target = "bottom"
+	CF:OnConfigChanged()
 
 	-- AURAS ----------------------------------------------------------------
 	if camelot then
