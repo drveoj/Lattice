@@ -726,6 +726,13 @@ L["options.combat_focus.target.top"] = "On top"
 L["options.combat_focus.target.bottom"] = "On the bottom"
 L["options.combat_focus.scale"] = "Size"
 L["options.combat_focus.cooldowns"] = "Cooldowns"
+L["options.combat_focus.from.name"] = "Take them from"
+L["options.combat_focus.from.tracker"] = "Blizzard's tracker"
+L["options.combat_focus.from.list"] = "My own list"
+L["options.combat_focus.from.note"] =
+	"The cooldowns, and their order, from Blizzard's cooldown settings: Essential first, "
+		.. "then Utility. To change them, open Edit Mode, click the cooldowns and open "
+		.. "their settings. The first 8 show in a group, and the first 12 on your own."
 L["options.combat_focus.cooldowns_note"] =
 	"Every spell you know with a cooldown of 10 seconds or more. The first 8 "
 		.. "that are on show in a group, and the first 12 on your own. The arrows change "

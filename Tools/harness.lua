@@ -42890,6 +42890,70 @@ section("combat focus: one block in place of the frames, and the frames back", f
 	c.order = {}
 	CF:OnConfigChanged()
 
+	-- BLIZZARD'S TRACKER ---------------------------------------------------
+	if camelot then
+		local K = Enum.CooldownViewerCategory
+		Enum.CooldownViewerCategory = { Essential = 0, Utility = 1, TrackedBuff = 2, TrackedBar = 3,
+			EquipSlotEssential = 7, EquipSlotTracked = 8 }
+		local function cd(id, spell, kind, more)
+			local i = { cooldownID = id, spellID = spell, category = kind, flags = 0, isKnown = true,
+				isInvisible = false, linkedSpellIDs = {} }
+			for k, v in pairs(more or {}) do i[k] = v end
+			return i
+		end
+		local all = { cd(1, 902, 0), cd(2, 901, 0), cd(3, 903, 1), cd(4, 133, 0, { flags = 2 }),
+			cd(5, 133, 1, { isKnown = false }), cd(6, nil, 7, { equipSlot = 13, flags = 2 }) }
+		local saved = { _G.C_CooldownViewer, _G.CooldownViewerSettings, _G.CooldownViewerUtil,
+			_G.GetInventoryItemCooldown }
+		_G.C_CooldownViewer = {
+			IsCooldownViewerAvailable = function() return true, "" end,
+			GetCooldownViewerCategorySet = function(kind)
+				local out = {}
+				for _, i in ipairs(all) do if i.category == kind then out[#out + 1] = i.cooldownID end end
+				return out
+			end,
+			GetCooldownViewerCooldownInfo = function(id) return all[id] end,
+		}
+		_G.GetInventoryItemCooldown = function() return GetTime() - 5, 120, 1, false end
+		local function ids()
+			CF:Layout()
+			local out = {}
+			for i = 1, CF.cdCount do out[i] = tostring(CF.cooldowns[i].slot or CF.cooldowns[i].id) end
+			return table.concat(out, " ")
+		end
+		check(ids() == "902 901 903", "the tracker's stock list, Essential then Utility, what is"
+			.. " hidden or not known left out (" .. ids() .. ")")
+		-- The window's tables, and every method on them refused: they are read.
+		local refuse = { __index = function(_, k)
+			if type(k) == "string" and k:match("^%u") then fail("called the tracker's own " .. k) end
+		end }
+		local layout = { classAndSpecTag = 11, orderedCooldownIDs = { 6, 3, 2 },
+			cooldownInfo = { [6] = { category = 0 }, [3] = { category = 0 }, [1] = { category = -1 } } }
+		_G.CooldownViewerUtil = { GetCurrentClassAndSpecTag = function() return 11 end }
+		_G.CooldownViewerSettings = setmetatable({ dataProvider = setmetatable({
+			layoutManager = setmetatable({ activeLayoutID = 1, layouts = { layout } }, refuse) }, refuse) }, refuse)
+		check(ids() == "13 903 901", "and the player's: their order, a trinket put on it, one taken"
+			.. " off (" .. ids() .. ")")
+		check(CF.cooldowns[1].away, "the trinket is on cooldown, and says so")
+		layout.orderedCooldownIDs = { 2, 3, 6 }
+		CF.stale = true
+		tick(6)
+		check(CF.cooldowns[1].id == 901, "changed in Blizzard's settings: the row follows")
+		layout.classAndSpecTag = 12
+		check(ids() == "902 901 903", "another talent set's layout is not this one's")
+		local page = A.Options:Build().args.combatfocus.args
+		check(page.cooldownsFrom and page.cooldown01.hidden() and not page.trackerNote.hidden(),
+			"the page says where they come from, and puts the list away")
+		c.cooldownsFrom = "list"
+		check(ids() == "901 903" and not page.cooldown01.hidden(), "or your own list, if you would rather")
+		c.cooldownsFrom = "tracker"
+		_G.C_CooldownViewer, _G.CooldownViewerSettings, _G.CooldownViewerUtil,
+			_G.GetInventoryItemCooldown = saved[1], saved[2], saved[3], saved[4]
+		Enum.CooldownViewerCategory = K
+		raised("the tracker")
+		CF:Layout()
+	end
+
 	-- WHICH END THE TARGET IS AT -------------------------------------------
 	local function low(f) local _, _, _, _, y = f:GetPoint(1) return -y end
 	check(c.target == "bottom" and low(CF.mobSide) == 109 and low(CF.selfSide) == -86

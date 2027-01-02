@@ -1370,9 +1370,27 @@ local function CombatFocusGroup()
 		scale = range(L.options.combat_focus.scale, nil, at("scale"), 0.7, 1.5, 0.05, { percent = true }),
 		placement = note(A.F(L.options.combat_focus.placement, A.Hi("/lattice unlock"))),
 		cooldownHeader = header(L.options.combat_focus.cooldowns),
-		cooldownNote = note(L.options.combat_focus.cooldowns_note),
 	}
 	local CF = A:GetModule("combatfocus")
+	-- Blizzard's tracker where there is one; the list is then not in use, and
+	-- is not on the page.
+	local function tracked()
+		return A.Config:Module("combatfocus").cooldownsFrom ~= "list"
+			and CF and CF:TrackerCooldowns() and true or false
+	end
+	if CF and CF:TrackerCooldowns() then
+		args.cooldownsFrom = choice(L.options.combat_focus.from.name, nil, at("cooldownsFrom"), {
+			tracker = L.options.combat_focus.from.tracker, list = L.options.combat_focus.from.list,
+		})
+		args.cooldownsFrom.set = function(info, value)
+			Set(info, value)
+			Options:Refresh()
+		end
+		args.trackerNote = note(L.options.combat_focus.from.note)
+		args.trackerNote.hidden = function() return not tracked() end
+	end
+	args.cooldownNote = note(L.options.combat_focus.cooldowns_note)
+	args.cooldownNote.hidden = tracked
 	-- A row is a PLACE in the order and asks who is in it, so a move repaints
 	-- the page rather than rebuilding it. One reading of the spellbook does
 	-- for a whole repaint. The paths are what Reset page puts back.
@@ -1385,11 +1403,12 @@ local function CombatFocusGroup()
 	if count > 0 then
 		args.cooldownsOff = action(L.options.combat_focus.all_off, nil,
 			function() CF:ShowCooldown(nil, false) end)
+		args.cooldownsOff.hidden = tracked
 		args.cooldownsOff.arg = { path = at("cooldowns") }
 	end
 	for i = 1, count do
 		args[("cooldown%02d"):format(i)] = {
-			type = "toggle", order = next_(), arg = { path = at("order") },
+			type = "toggle", order = next_(), arg = { path = at("order") }, hidden = tracked,
 			name = function()
 				local s = spell(i)
 				return s and ("|T%s:16:16:0:0:64:64:5:59:5:59|t  %s"):format(tostring(s.icon), s.name) or ""

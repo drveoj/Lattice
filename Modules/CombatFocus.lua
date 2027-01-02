@@ -1067,6 +1067,93 @@ function CF:Seen()
 	return A.db.char.seenCooldowns
 end
 
+--- Blizzard's own cooldown tracker, as the player has arranged it: Essential
+--  first and then Utility, in their order, what they hid left out. Nil where
+--  there is no tracker to ask, and then the list below does.
+--
+--  The player's arrangement is not in C_CooldownViewer, only the stock one is.
+--  It lives in the settings window's layout, and is READ here, field by field.
+--  Never through that window's own methods: they build their tables on demand
+--  (CooldownViewerSettingsDataProvider.lua, CheckBuildDisplayData), and built
+--  on our call they would be ours, and the tracker would trip over them in the
+--  next fight.
+function CF:TrackerCooldowns()
+	local api, K = C_CooldownViewer, Enum and Enum.CooldownViewerCategory
+	if not (A.isCamelot and api and api.GetCooldownViewerCategorySet and K) then return nil end
+	if api.IsCooldownViewerAvailable and not api.IsCooldownViewerAvailable() then return nil end
+
+	local infos, order = {}, {}
+	for _, kind in ipairs({ K.Essential, K.Utility, K.TrackedBuff, K.TrackedBar,
+		K.EquipSlotEssential, K.EquipSlotTracked }) do
+		for _, id in ipairs(api.GetCooldownViewerCategorySet(kind, true) or {}) do
+			local info = api.GetCooldownViewerCooldownInfo(id)
+			if info and not infos[id] then
+				-- Flag 2 is HideByDefault: there, but off until it is put on.
+				local hidden = bit.band(info.flags or 0, 2) ~= 0
+				infos[id] = { info = info, kind = not hidden and info.category or nil }
+				order[#order + 1] = id
+			end
+		end
+	end
+	if #order == 0 then return nil end
+
+	local settings = _G.CooldownViewerSettings
+	local manager = settings and settings.dataProvider and settings.dataProvider.layoutManager
+	local layout = manager and manager.layouts and manager.activeLayoutID
+		and manager.layouts[manager.activeLayoutID]
+	local tag = CooldownViewerUtil and CooldownViewerUtil.GetCurrentClassAndSpecTag
+		and CooldownViewerUtil.GetCurrentClassAndSpecTag()
+	if layout and tag and layout.classAndSpecTag == tag then
+		for id, saved in pairs(layout.cooldownInfo or {}) do
+			if infos[id] and saved.category then infos[id].kind = tonumber(saved.category) end
+		end
+		if layout.orderedCooldownIDs then
+			local theirs, have = {}, {}
+			for _, list in ipairs({ layout.orderedCooldownIDs, order }) do
+				for _, id in ipairs(list) do
+					if infos[id] and not have[id] then
+						have[id] = true
+						theirs[#theirs + 1] = id
+					end
+				end
+			end
+			order = theirs
+		end
+	end
+
+	-- The tracker names one rank; what is cast is the best one known.
+	local best = {}
+	for _, id in ipairs(A.KnownSpells()) do
+		local name = SpellNameIcon(id)
+		if type(name) == "string" and not A.IsSecret(name) then best[name] = id end
+	end
+	local out = {}
+	for _, kind in ipairs({ K.Essential, K.Utility }) do
+		for _, id in ipairs(order) do
+			local e = infos[id]
+			local info = e.info
+			if e.kind == kind and info.isKnown and not info.isInvisible then
+				local spell = info.overrideSpellID or info.spellID
+				if info.equipSlot then
+					out[#out + 1] = { slot = info.equipSlot,
+						icon = GetInventoryItemTexture("player", info.equipSlot) }
+				elseif spell then
+					local name, icon = SpellNameIcon(spell)
+					if name then
+						out[#out + 1] = { name = name, id = best[name] or spell, icon = icon }
+					end
+				end
+			end
+		end
+	end
+	return out
+end
+
+--- What goes on the row: the tracker's, unless the player would rather pick.
+function CF:RowCooldowns()
+	return cfg().cooldownsFrom ~= "list" and self:TrackerCooldowns() or self:CooldownSpells()
+end
+
 --- Every spell you have with a cooldown worth a slot: name, id and icon, in
 --  the player's order and then the spellbook's, the highest rank standing for
 --  the rest. `all` keeps the
@@ -1166,9 +1253,18 @@ end
 --- One icon: grey with the client's own count while it is away. The global
 --  cooldown is not a cooldown.
 local function UpdateCooldown(f)
-	local start, dur, info = CooldownOf(f.id)
+	local start, dur, info, gcd
+	if f.slot then
+		start, dur, info, gcd = GetInventoryItemCooldown("player", f.slot)
+		info = nil
+		if A.IsSecret(gcd) then gcd = nil end
+	else
+		start, dur, info = CooldownOf(f.id)
+	end
 	local away
-	if info and type(info.isActive) ~= "nil" then
+	if gcd then
+		away = false
+	elseif info and type(info.isActive) ~= "nil" then
 		away = info.isActive and not info.isOnGCD and true or false
 	elseif A.IsSecret(dur) then
 		away = false
@@ -1185,7 +1281,7 @@ local function UpdateCooldown(f)
 		return
 	end
 	local durationOf = C_Spell and C_Spell.GetSpellCooldownDuration
-	local d = durationOf and durationOf(f.id, true)
+	local d = durationOf and f.id and durationOf(f.id, true)
 	if type(d) ~= "nil" and f.cd.SetCooldownFromDurationObject then
 		f.cd:SetCooldownFromDurationObject(d)
 		f.cd:Show()
@@ -1205,7 +1301,7 @@ end
 --- Which spells, and where. A row along the bottom right; on your own, a
 --  block three high beside your character.
 function CF:LayoutCooldowns()
-	local spells = self:CooldownSpells()
+	local spells = self:RowCooldowns()
 	local solo = self.mode == "solo"
 	local up = self.below and SELF_UP or 0
 	local most = solo and 12 or 8
@@ -1218,7 +1314,7 @@ function CF:LayoutCooldowns()
 	for i = 1, n do
 		local f = self.cooldowns[i] or CooldownIcon(self.art)
 		self.cooldowns[i] = f
-		f.id, f.start = spells[i].id, nil
+		f.id, f.slot, f.start = spells[i].id, spells[i].slot, nil
 		f.icon:SetTexture(spells[i].icon)
 		local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
 		if solo then
@@ -1270,7 +1366,10 @@ function CF:Signature()
 end
 
 function CF:Layout()
-	if InCombatLockdown() or not self.up then return end
+	if not self.up then return end
+	-- In a fight it waits, and the tick asks again after it.
+	self.stale = InCombatLockdown() and true or nil
+	if self.stale then return end
 	local sig, mode, tank = self:Signature()
 	self.signature, self.mode, self.tank, self.tankNow = sig, mode, tank, tank
 	wipe(classOf)
@@ -1662,7 +1761,7 @@ local function Tick(_, dt)
 	local slow = CF.slow >= 0.5
 	if slow then
 		CF.slow = 0
-		if not InCombatLockdown() and CF:Signature() ~= CF.signature then CF:Layout() end
+		if not InCombatLockdown() and (CF.stale or CF:Signature() ~= CF.signature) then CF:Layout() end
 		CF.tankNow = CF:Tank()
 	end
 	CF:Refresh()
@@ -1727,6 +1826,13 @@ function CF:RegisterEvents()
 	end)
 	if A.isCamelot then
 		A:RegisterEvent(self, "PLAYER_FOCUS_CHANGED", function() CF:Cast("focus") end)
+		-- The tracker's settings changed. The tick reads them, once Blizzard's
+		-- own listeners are done.
+		if EventRegistry and EventRegistry.RegisterCallback and not self.tracking then
+			self.tracking = true
+			EventRegistry:RegisterCallback("CooldownViewerSettings.OnDataChanged",
+				function() CF.stale = true end, self)
+		end
 	else
 		A:RegisterEvent(self, "UNIT_AURA", function(_, _, unit)
 			for _, r in ipairs(CF.auraRows) do
