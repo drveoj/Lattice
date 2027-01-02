@@ -1207,10 +1207,26 @@ function CF:TrackerCooldowns()
 	end
 
 	-- The tracker names one rank; what is cast is the best one known.
-	local best = {}
+	local best, ranks = {}, {}
 	for _, id in ipairs(A.KnownSpells()) do
 		local name = SpellNameIcon(id)
-		if type(name) == "string" and not A.IsSecret(name) then best[name] = id end
+		if type(name) == "string" and not A.IsSecret(name) then
+			best[name] = id
+			ranks[name] = ranks[name] or {}
+			table.insert(ranks[name], id)
+		end
+	end
+	-- ONE SLOT FOR SEVERAL SPELLS: Seals is one entry, and its linked spells
+	-- are the seals. The tracker shows whichever is on you (Joe, 2027-01-02).
+	-- By every rank known, as the entry may name only one.
+	local function Linked(info)
+		local set
+		for _, id in ipairs(info.linkedSpellIDs or {}) do
+			set = set or {}
+			set[id] = true
+			for _, rank in ipairs(ranks[SpellNameIcon(id) or ""] or {}) do set[rank] = true end
+		end
+		return set
 	end
 	local out = {}
 	for _, kind in ipairs({ K.Essential, K.Utility }) do
@@ -1225,7 +1241,8 @@ function CF:TrackerCooldowns()
 				elseif spell then
 					local name, icon = SpellNameIcon(spell)
 					if name then
-						out[#out + 1] = { name = name, id = best[name] or spell, icon = icon }
+						out[#out + 1] = { name = name, id = best[name] or spell, icon = icon,
+							linked = Linked(info) }
 					end
 				end
 			end
@@ -1335,6 +1352,25 @@ local function CooldownIcon(parent)
 	return f
 end
 
+--- The one of a slot's linked spells that is on you, laid over its picture: the
+--  seal you are running, over Seals. Filled by the client, so it follows a
+--  change of seal in a fight, which we may not read. None on, and the slot's
+--  own picture shows.
+local function ShowLinked(f, linked)
+	if not (linked or f.live) or not W.AuraContainersAvailable() then return end
+	if f.live then
+		f.live.container:SetAuraGroupCandidateFilters("live", { includeSpellIDs = linked or {} })
+		return
+	end
+	local r = AuraRow(f, { unit = "player", groups = {
+		{ key = "live", filter = "HELPFUL|PLAYER", size = CD, max = 1,
+		  candidates = { includeSpellIDs = linked } } } })
+	if not r.container then return end
+	r.host:SetFrameLevel(f.cd:GetFrameLevel() + 2)
+	r:Place(0, CD)
+	f.live = r
+end
+
 --- One icon: grey with the client's own count while it is away. The global
 --  cooldown is not a cooldown.
 local function UpdateCooldown(f)
@@ -1394,6 +1430,7 @@ function CF:PickCooldowns()
 		self.cooldowns[i] = f
 		f.id, f.slot, f.start = spells[i].id, spells[i].slot, nil
 		f.icon:SetTexture(spells[i].icon)
+		ShowLinked(f, spells[i].linked)
 		f:Show()
 	end
 	for i = n + 1, #self.cooldowns do self.cooldowns[i]:Hide() end

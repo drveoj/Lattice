@@ -6797,6 +6797,14 @@ if _G.__flavour == "camelot" then
 			end
 		end
 		function c:SetAuraGroupMaxFrameCount(key, n) count(n) group(self, key).max = n end
+		function c:SetAuraGroupCandidateFilters(key, filters)
+			for _, k in ipairs({ "includeSpellIDs", "excludeSpellIDs" }) do
+				if filters and filters[k] ~= nil and type(filters[k]) ~= "table" then
+					error(k .. " must be a table or nil", 2)
+				end
+			end
+			group(self, key).opts.candidateFilters = filters
+		end
 		function c:SetAuraGroupEnabled(key, on)
 			if type(on) ~= "boolean" then error("enabled must be a boolean.", 2) end
 			group(self, key).enabled = on
@@ -42981,6 +42989,26 @@ section("combat focus: one block in place of the frames, and the frames back", f
 		end
 		check(ids() == "902 901 903", "the tracker's stock list, Essential then Utility, what is"
 			.. " hidden or not known left out (" .. ids() .. ")")
+		-- SEALS: one slot, and the client draws the one that is on you over it.
+		check(CF.cooldowns[1].live == nil, "a plain spell's slot has nothing laid over it")
+		all[1].linkedSpellIDs = { 20154, 133 }
+		CF:Layout()
+		local live = CF.cooldowns[1].live
+		local function wants()
+			local out = {}
+			for id in pairs(live.container.__groups.live.opts.candidateFilters.includeSpellIDs) do
+				out[#out + 1] = id
+			end
+			table.sort(out)
+			return table.concat(out, " ")
+		end
+		check(live and live.container.__unit == "player" and wants():find("20154", 1, true)
+			and live.container.__groups.live.max == 1
+			and live.host:GetFrameLevel() > CF.cooldowns[1].cd:GetFrameLevel(),
+			"Seals shows the seal you are running, over its own picture (" .. wants() .. ")")
+		all[1].linkedSpellIDs = {}
+		CF:Layout()
+		check(wants() == "", "and a slot given to another spell lets go of it")
 		-- The window's tables, and every method on them refused: they are read.
 		local refuse = { __index = function(_, k)
 			if type(k) == "string" and k:match("^%u") then fail("called the tracker's own " .. k) end
