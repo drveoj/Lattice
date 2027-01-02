@@ -22749,6 +22749,43 @@ do
 		and T.R(T.bar("2").dock).l - T.R(T.bar("1").dock).r > 50,
 		"and the drop takes it out of the braid, still bonded to bar 1, where it was dropped"
 		.. T.say(B:HostOf("bar2"), M:ParentOf("bar2")))
+	-- A bar whose own size is smaller than its host's - a stance bar under
+	-- bar 1 - stays where it was let go. Its bond was measured at the braid's
+	-- size and kept at its own, which pulled it back under bar 1, so it could
+	-- not be got out (Joe, 2027-01-02).
+	do
+		local two = AB:BarConfig("2")
+		local own, dock = two.scale, T.bar("2").dock
+		two.scale = 0.6
+		A:Reconfigure()
+		for _, by in ipairs({ { 0, -45 }, { 120, -60 }, { -90, 40 } }) do
+			B:Join("bar2", "bar1", "BOTTOM", 0)
+			_G.__shift = true
+			cursorX, cursorY = 900, 500
+			h2:GetScript("OnDragStart")(h2)
+			cursorX, cursorY = 900 + by[1], 500 + by[2]
+			h2:GetScript("OnUpdate")(h2)
+			local x, y = M.PointAt(dock, "CENTER")
+			h2:GetScript("OnDragStop")(h2)
+			_G.__shift = false
+			A:Reconfigure()
+			local nx, ny = M.PointAt(dock, "CENTER")
+			check(B:HostOf("bar2") == nil and math.abs(nx - x) <= 2 and math.abs(ny - y) <= 2,
+				"a smaller bar dragged " .. by[1] .. ", " .. by[2]
+				.. " out of a braid stays where it was let go" .. T.say(nx - x, ny - y))
+		end
+		-- Hung from something else, it is out of the braid as well.
+		B:Join("bar2", "bar1", "BOTTOM", 0)
+		local x, y = M.PointAt(dock, "CENTER")
+		M:SetParent("bar2", "screen")
+		A:Reconfigure()
+		local nx, ny = M.PointAt(dock, "CENTER")
+		check(B:HostOf("bar2") == nil and not B:Bare("bar2")
+			and math.abs(nx - x) <= 2 and math.abs(ny - y) <= 2,
+			"and set free from a braid, it stays put in its own glass" .. T.say(nx - x, ny - y))
+		two.scale = own
+		A:Reconfigure()
+	end
 	M:Lock()
 	UIParent.__geom = nil
 

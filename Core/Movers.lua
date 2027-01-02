@@ -231,7 +231,9 @@ local function SavePosition(entry, carried)
 		local sp, sx, sy = ScreenAnchor(f, entry.growsDown)
 		local old = A.db.profile.anchors[entry.name]
 		local same = old and type(old.lat) == "table" and old.lat.parent == entry.parent
-		local braided = same and old.braid ~= nil
+		-- A braid only while there is one: a flag with no host behind it would
+		-- keep the old seat and throw every drag away.
+		local braided = same and A.Braids and A.Braids:HostOf(entry.name) ~= nil
 		A.db.profile.anchors[entry.name] = {
 			point = sp or point, relPoint = sp or relPoint,
 			x = round(sx or x), y = round(sy or y),
@@ -2035,6 +2037,17 @@ function Movers:RegisterNode(name, frame, owner)
 	Adopt(name)
 end
 
+--- Put a node's centre at a point of the screen, in UIParent units. Places it
+--  only: SetParent measures and saves the bond from there.
+function Movers:PutCentre(name, x, y)
+	local entry = Movers.registry[name]
+	if not entry or InCombatLockdown() then return end
+	local fs = entry.frame:GetEffectiveScale() or 1
+	if fs <= 0 then return end
+	local k = (UIParent:GetEffectiveScale() or 1) / fs
+	Place(entry.frame, "CENTER", UIParent, "BOTTOMLEFT", x * k, y * k)
+end
+
 --- Hang a node from a different parent, where it stands. Refused for a loop,
 --  and in combat. Returns true when it took.
 function Movers:SetParent(name, parent)
@@ -2042,6 +2055,10 @@ function Movers:SetParent(name, parent)
 	if not entry or InCombatLockdown() then return false end
 	if parent == "screen" then parent = nil end
 	if parent and (parent == name or Descends(parent, name)) then return false end
+	-- Hung from something else: out of its braid first, so it is its own size
+	-- and the old pad is gone before the new bond is measured.
+	local host = A.Braids and A.Braids:HostOf(name)
+	if host and host ~= parent then A.Braids:Leave(name) end
 	entry.parent = parent
 	entry.free = (not parent and entry.defaultParent) and true or nil
 	local pf = ParentFrame(entry)

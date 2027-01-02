@@ -161,11 +161,22 @@ function Braids:Leave(name)
 	if InCombatLockdown() then return false end
 	local host = Braids:HostOf(name)
 	if not host then return false end
+	-- WHERE IT STANDS, IN SCREEN UNITS. Out of the braid it goes back to its
+	-- own size, and a bond is in the frame's own units: one measured at the
+	-- root's size and kept at its own pulled the bar in towards its host. A
+	-- stance bar let go just under bar 1 was back under bar 1, so it could not
+	-- be got out (Joe, 2027-01-02). So: resized first, then put back by its
+	-- centre, and the bond measured there.
+	local entry = A.Movers.registry[name]
+	local cx, cy = A.Movers.PointAt(entry.frame, "CENTER")
 	Anchors()[name].braid = nil
-	-- The bond where it stands, measured before the bars are laid out again:
-	-- otherwise it is placed back on its seat first.
 	A.Movers:SetParent(name, host)
 	Braids:Relayout()
+	if cx then
+		A.Movers:PutCentre(name, cx, cy)
+		A.Movers:SetParent(name, host)
+		A.Movers:SaveTree(name)
+	end
 	return true
 end
 
