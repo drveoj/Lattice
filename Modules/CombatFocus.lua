@@ -43,10 +43,12 @@ local STANDS_IN_FOR = { "unitframes", "partyframes", "resources", "auras" }
 
 -- The design's own numbers (v14), in pixels at 1080p.
 local FULL_W, FULL_H = 680, 203
-local REST_H   = 115           -- nothing targeted: the mob's part is gone
--- The numbers below are for the target on top. With it on the bottom, your
--- character's part goes up by this and the target's down by that.
-local SELF_UP, MOB_DOWN = 86, 109
+-- BuildSelf's own numbers: its icons stand on this line, and it ends at that.
+local ICONS, SELF_END = 141, 195
+-- The one line over your bars: buffs to the left of it, debuffs to the right.
+local BUFF_W, DEBUFF_W = 200, 111
+local LINE_GAP = 3
+local SOLO_W   = 344
 local LEFT_X, LEFT_W   = 12, 320
 local RIGHT_X, RIGHT_W = 352, 316
 local RULE_X   = 341
@@ -476,7 +478,8 @@ local function AuraRow(parent, spec)
 				size = g.size, candidates = g.candidates, sort = g.sort,
 				init = Initializer(g, spec.cancel),
 				layout = { elementSpacing = gap, groupSpacing = i > 1 and gap or 0,
-					lineSpacing = WRAP, groupLineSpacing = WRAP,
+					lineSpacing = spec.line and LINE_GAP or WRAP,
+					groupLineSpacing = spec.line and LINE_GAP or WRAP,
 					elementWidth = g.room and (g.size + g.room) or nil, layoutIndex = i } }
 		end
 		r.container, r.failed = W.CreateAuraContainer(host, {
@@ -492,6 +495,14 @@ local function AuraRow(parent, spec)
 	end
 	CF.auraRows[#CF.auraRows + 1] = r
 	return r
+end
+
+--- A line `w` wide, and what does not fit goes on one over it.
+function Row:Line(w)
+	if self.line == w then return self end
+	self.line = w
+	if self.container then self.container:SetFlowLayoutMaximumLineSize(w) end
+	return self
 end
 
 function Row:Place(x, y)
@@ -532,6 +543,7 @@ end
 function Row:Update()
 	if self.container then return end
 	local x, n, gap = 0, 0, self.spec.gap or 3
+	local y, tall = 0, 0
 	local now = GetTime()
 	local base = self.spec.groups[1].filter:match("^%u+")
 	local list = UnitExists(self.unit) and ReadAuras(self.unit, base, self.read) or {}
@@ -552,11 +564,15 @@ function Row:Update()
 				b.timer:SetText(left > 0 and left <= SHORT and tostring(math.ceil(left)) or "")
 				b.stack:SetText(a.count > 1 and tostring(a.count) or "")
 				if g.typed then b.edge:SetVertexColor(DebuffColour(a.kind)) end
+				if self.line and x > 0 and x + g.size > self.line then
+					x, y, tall = 0, y + tall + LINE_GAP, 0
+				end
+				tall = math.max(tall, g.size)
 				b:ClearAllPoints()
 				if self.spec.right then
-					b:SetPoint("BOTTOMRIGHT", self.host, "BOTTOMRIGHT", -x, 0)
+					b:SetPoint("BOTTOMRIGHT", self.host, "BOTTOMRIGHT", -x, y)
 				else
-					b:SetPoint("BOTTOMLEFT", self.host, "BOTTOMLEFT", x, 0)
+					b:SetPoint("BOTTOMLEFT", self.host, "BOTTOMLEFT", x, y)
 				end
 				b:Show()
 				x = x + g.size + (g.room or 0) + gap
@@ -724,23 +740,20 @@ end
 
 function CF:BuildMob(host)
 	local m = CreateFrame("Frame", nil, host)
-	At(m, host, 5, 4, 332, 86)
+	m:SetAllPoints(host)
 	self.mob = m
-	local tint = m:CreateTexture(nil, "BACKGROUND")
-	tint:SetTexture(Media.texture.flat)
-	tint:SetAllPoints(m)
-	tint:SetVertexColor(0.55, 0.28, 0.10, 0.22)
-	self.mobHealth = At(NamedBar(m, 228, 20, 13), host, LEFT_X, 37, 228, 20)
+	-- Where each of these goes is PlaceMob's: it depends on which end it is at.
+	self.mobHealth = NamedBar(m, 228, 20, 13)
 	self.mobHealth.name:SetWidth(214)
-	self.pill = At(NamedBar(m, 86, 20, 12), host, 246, 37, 86, 20)
+	self.pill = NamedBar(m, 86, 20, 12)
 	self.pill.name:ClearAllPoints()
 	self.pill.name:SetPoint("CENTER", self.pill.top, "CENTER", 0, 0)
 	self.pill.name:SetJustifyH("CENTER")
 	self.pill.name:SetWidth(80)
 	self.pill.bar:SetMinMaxValues(0, 1)
 	self.pill.bar:SetValue(1)
-	self.mobPower = At(W.CreateBar(m, { height = 4, smooth = false }), host, LEFT_X, 59, 228, 4)
-	self.casts.target = At(CastBar(m, "target", LEFT_W, 18, GOLD), host, LEFT_X, 66, LEFT_W, 18)
+	self.mobPower = W.CreateBar(m, { height = 4, smooth = false })
+	self.casts.target = CastBar(m, "target", LEFT_W, 18, GOLD)
 
 	local _, class = UnitClass("player")
 	local word = TAKES[class]
@@ -754,12 +767,65 @@ function CF:BuildMob(host)
 	else
 		buffs[1] = { key = "buffs", filter = "HELPFUL", size = 18, max = 6 }
 	end
-	AuraRow(m, { unit = "target", groups = buffs }):Place(LEFT_X - 5, 28)
-	AuraRow(m, { unit = "target", right = true, groups = {
+	self.mobBuffs = AuraRow(m, { unit = "target", groups = buffs })
+	self.mobDebuffs = AuraRow(m, { unit = "target", right = true, groups = {
 		{ key = "theirs", filter = "HARMFUL|!PLAYER", size = 19, max = 3, typed = true,
 		  test = function(a) return not a.mine end },
 		{ key = "mine", filter = "HARMFUL|PLAYER", size = 24, max = 4, typed = true, test = Mine },
-	} }):Place(LEFT_X + LEFT_W - 5, 28)
+	} })
+end
+
+--- Every height in the block, for the way it is being shown. Your part, the
+--  cooldowns when you are alone, then the target's health; and furthest out
+--  its buffs and debuffs and then its cast, which come and go.
+--
+--  Nobody may ask in a fight whether the target HAS a debuff, so their place
+--  cannot be taken away when it is empty. On your own they are outside the
+--  glass instead: nothing there is nothing drawn (Joe, 2027-01-02: "big block
+--  of nothing around the health and mana bars"). In a group the other half
+--  needs that height anyway, and they are inside.
+function CF:Heights(solo, cooldowns, below, two)
+	local g = {}
+	local row = solo and cooldowns and 30 or 0
+	local tall = SELF_END - ICONS + 24 + (two and 17 + LINE_GAP or 0)
+	g.tall = tall
+	if below then
+		g.self = 8
+		local y = g.self + tall
+		g.cooldowns = y + 4
+		y = y + row
+		g.rest = y + 6
+		-- In a group the height is the other half's, and the target keeps to
+		-- the bottom of it.
+		g.mob = solo and y + 8 or 117
+		g.full = g.mob + 34
+		g.auras = g.mob + 26 + (solo and 13 or 4) + 24
+		g.cast = g.auras + 5
+		g.height = g.cast + 18 + (solo and 0 or 9)
+	else
+		g.cast = solo and 0 or 8
+		g.auras = g.cast + 18 + 5 + 24
+		g.mob = g.auras + (solo and 13 or 5)
+		g.self = solo and g.mob + 34 or SELF_END - tall
+		local y = g.self + tall
+		g.cooldowns = y + 4
+		g.height = y + row + 8
+		g.full = g.height - g.mob + 8
+		g.rest = g.height - g.self + 6
+	end
+	if not solo then g.full, g.rest = g.height, g.height end
+	return g
+end
+
+function CF:PlaceMob(g)
+	local m = self.mob
+	At(self.mobHealth, m, LEFT_X, g.mob, 228, 20)
+	At(self.pill, m, 246, g.mob, 86, 20)
+	At(self.mobPower, m, LEFT_X, g.mob + 22, 228, 4)
+	self.mobBuffs:Place(LEFT_X, g.auras)
+	self.mobDebuffs:Place(LEFT_X + LEFT_W, g.auras)
+	At(self.casts.target, m, LEFT_X, g.cast, LEFT_W, 18)
+	if self.casts.focus then At(self.casts.focus, self.art, LEFT_X, g.cast, LEFT_W, 18) end
 end
 
 --- Spells already known to be short buffs, left out of the small row so that
@@ -792,23 +858,22 @@ end
 
 function CF:BuildSelf(host)
 	local S = AuraContainerSortMethod
-	self.small = AuraRow(host, { unit = "player", cancel = true, gap = 4, groups = {
-		{ key = "rest", filter = "HELPFUL", size = 17, max = 13, gold = true,
+	-- One line (Joe, 2027-01-02). The minute-or-less ones come first and big;
+	-- the rest after them, small.
+	self.small = AuraRow(host, { unit = "player", cancel = true, gap = 4, line = true, groups = {
+		{ key = "short", filter = "HELPFUL", size = 24, max = 5,
+		  candidates = { maxDuration = SHORT }, sort = S and S.Expiration, test = IsShort },
+		{ key = "rest", filter = "HELPFUL", size = 17, max = 18, gold = true,
 		  candidates = { excludeSpellIDs = self:ShortBuffs() }, sort = S and S.Expiration,
 		  test = function(a) return not IsShort(a) end } } })
-	self.small:Place(LEFT_X, 111)
-	AuraRow(host, { unit = "player", cancel = true, gap = 7, groups = {
-		{ key = "short", filter = "HELPFUL", size = 24, max = 5,
-		  candidates = { maxDuration = SHORT }, sort = S and S.Expiration, test = IsShort } } })
-		:Place(LEFT_X, 141)
-	AuraRow(host, { unit = "player", right = true, gap = 5, groups = {
+	AuraRow(host, { unit = "player", right = true, gap = 5, line = true, groups = {
 		{ key = "yours", filter = "HARMFUL|RAID", size = 24, max = 5, typed = true, test = Yours },
 		{ key = "others", filter = "HARMFUL|!RAID", size = 24, max = 5, typed = true } } })
-		:Clip(5):Place(LEFT_X + LEFT_W, 141)
+		:Line(DEBUFF_W):Place(LEFT_X + LEFT_W, ICONS)
 
-	-- Poisons, stones and imbues: the far end of the small row, which its
-	-- thirteen icons stop short of. Never a secure button, so free to come and
-	-- go in a fight.
+	-- Poisons, stones and imbues: at the front of the line. Never a secure
+	-- button, so free to come and go in a fight; the buffs beside them are
+	-- moved up after it.
 	self.enchants = { read = { {}, {} } }
 	for i = 1, 2 do
 		local b = CreateFrame("Frame", nil, host)
@@ -855,8 +920,8 @@ end
 function CF:UpdateEnchants()
 	local E = self.enchants
 	local read = A:GetModule("auras").ReadEnchants(E.read)
-	local x = 0
-	for hand = 2, 1, -1 do
+	local n = 0
+	for hand = 1, 2 do
 		local b, r = E[hand], E.read[hand]
 		local on = read and r.has and true or false
 		if on then
@@ -864,11 +929,30 @@ function CF:UpdateEnchants()
 			b.icon:SetTexture(GetInventoryItemTexture and GetInventoryItemTexture("player", b.slot))
 			b.timer:SetText(r.left > 0 and r.left <= SHORT and tostring(math.ceil(r.left)) or "")
 			b.stack:SetText(r.charges > 1 and tostring(r.charges) or "")
-			At(b, self.small.parent, LEFT_X + LEFT_W - 17 - x, 94, 17, 17)
-			x = x + 21
+			At(b, self.selfSide, LEFT_X + n * 21, ICONS - 17, 17, 17)
+			n = n + 1
 		end
 		b:SetShown(on)
 	end
+	E.count = n
+end
+
+--- Whether your buffs need a second line. Asked out of a fight only, when the
+--  client will say what they are; in one it stays as it was.
+function CF:NeedsTwoLines(width)
+	local AU = A:GetModule("auras")
+	if InCombatLockdown() or (A.isCamelot and AU.AurasRestricted()) then return self.two end
+	local hidden = C_Secrets and C_Secrets.ShouldUnitAuraIndexBeSecret
+	local x = 0
+	for i = 1, 40 do
+		if hidden and hidden("player", i, "HELPFUL") then return self.two end
+		local name, _, _, _, dur = AU.GetAura("player", i, "HELPFUL")
+		if not name then break end
+		if A.IsSecret(dur) then return self.two end
+		local big = dur and dur > 0 and dur <= SHORT
+		x = x + (big and 24 or 17) + 4
+	end
+	return x - 4 > width
 end
 
 --- Two hands side by side, one across. By what is in the hands and not by
@@ -993,14 +1077,13 @@ function CF:Build()
 	art:SetFrameLevel(core:GetFrameLevel() + 3)
 	self.art = art
 
-	-- The left half's two parts, each on a frame that slides as one.
-	self.mobSide, self.selfSide = CreateFrame("Frame", nil, art), CreateFrame("Frame", nil, art)
-
-	self:BuildMob(self.mobSide)
+	self:BuildMob(art)
 	-- The focus's cast sits where the target's does, and needs no target.
 	if A.isCamelot then
-		self.casts.focus = At(CastBar(self.mobSide, "focus", LEFT_W, 18, GOLD), self.mobSide, LEFT_X, 66, LEFT_W, 18)
+		self.casts.focus = CastBar(art, "focus", LEFT_W, 18, GOLD)
 	end
+	-- Your part is on a frame of its own, which slides as one.
+	self.selfSide = CreateFrame("Frame", nil, art)
 	self:BuildSelf(self.selfSide)
 	self:HookCasts()
 
@@ -1010,6 +1093,7 @@ function CF:Build()
 	rule:SetWidth(1)
 	rule:SetPoint("TOP", self.glass, "TOPLEFT", RULE_X, -10)
 	rule:SetPoint("BOTTOM", self.glass, "BOTTOMLEFT", RULE_X, 10)
+	self.rule = rule
 
 	local list = CreateFrame("Frame", nil, art)
 	list:SetAllPoints(art)
@@ -1298,35 +1382,31 @@ function CF:UpdateCooldowns()
 	for i = 1, self.cdCount or 0 do UpdateCooldown(self.cooldowns[i]) end
 end
 
---- Which spells, and where. A row along the bottom right; on your own, a
---  block three high beside your character.
-function CF:LayoutCooldowns()
+--- Which spells, and how many: one row of eight, in a group or alone.
+function CF:PickCooldowns()
 	local spells = self:RowCooldowns()
-	local solo = self.mode == "solo"
-	local up = self.below and SELF_UP or 0
-	local most = solo and 12 or 8
-	local n = math.min(#spells, most)
+	local n = math.min(#spells, 8)
 	self.cdCount = n
-	self.cdTitle:ClearAllPoints()
-	self.cdTitle:SetPoint("TOPLEFT", self.art, "TOPLEFT", RIGHT_X + 2, solo and up - 94 or -178)
 	self.cdTitle:SetShown(n > 0)
-	local cols = solo and math.max(2, math.ceil(n / 3)) or most
 	for i = 1, n do
 		local f = self.cooldowns[i] or CooldownIcon(self.art)
 		self.cooldowns[i] = f
 		f.id, f.slot, f.start = spells[i].id, spells[i].slot, nil
 		f.icon:SetTexture(spells[i].icon)
-		local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
-		if solo then
-			At(f, self.art, RIGHT_X + col * 31, 110 - up + row * 29)
-		else
-			At(f, self.art, RIGHT_X + 66 + col * 31, 171)
-		end
 		f:Show()
 	end
 	for i = n + 1, #self.cooldowns do self.cooldowns[i]:Hide() end
 	self:UpdateCooldowns()
-	return solo and n > 0 and cols or 0
+	return n
+end
+
+--- And where: along the bottom right, or on your own under your bars.
+function CF:PlaceCooldowns(x, y)
+	self.cdTitle:ClearAllPoints()
+	self.cdTitle:SetPoint("TOPLEFT", self.art, "TOPLEFT", x + 2, -(y + 7))
+	for i = 1, self.cdCount do
+		At(self.cooldowns[i], self.art, x + 66 + (i - 1) * 31, y)
+	end
 end
 
 -- ---------------------------------------------------------------------------
@@ -1358,7 +1438,8 @@ function CF:Signature()
 		mode = (self.role == "healer" and grouped) and "boxes" or "list"
 	end
 	local tank = self:Tank()
-	local s = mode .. self.role .. tostring(tank)
+	self.two = self:NeedsTwoLines(BUFF_W - (self.enchants.count or 0) * 21)
+	local s = mode .. self.role .. tostring(tank) .. tostring(self.two) .. tostring(self.enchants.count)
 	for _, unit in ipairs(ROWS) do
 		if UnitExists(unit) then s = s .. unit end
 	end
@@ -1367,6 +1448,7 @@ end
 
 function CF:Layout()
 	if not self.up then return end
+	self:UpdateEnchants()
 	-- In a fight it waits, and the tick asks again after it.
 	self.stale = InCombatLockdown() and true or nil
 	if self.stale then return end
@@ -1375,13 +1457,18 @@ function CF:Layout()
 	wipe(classOf)
 	local core = self.core
 	core:SetScale((A.db.profile.scale or 1) * (cfg().scale or 1))
+	local solo = mode == "solo"
+	local past = (self.enchants.count or 0) * 21
+	self.small:Line(BUFF_W - past):Place(LEFT_X + past, ICONS)
+	local below = cfg().target ~= "top"
+	local g = self:Heights(solo, self:PickCooldowns() > 0, below, self.two)
+	self.heights = g
+	At(self.selfSide, self.art, 0, g.self + g.tall - SELF_END, FULL_W, FULL_H)
+	self:PlaceMob(g)
+	self:PlaceCooldowns(solo and LEFT_X or RIGHT_X, solo and g.cooldowns or 171)
+	self.rule:SetShown(not solo)
 	-- Which end the target is at is which end the glass shortens from, so your
 	-- own bars stay put either way.
-	local below = cfg().target ~= "top"
-	self.below = below
-	local up, down = below and SELF_UP or 0, below and MOB_DOWN or 0
-	At(self.selfSide, self.art, 0, -up, FULL_W, FULL_H)
-	At(self.mobSide, self.art, 0, down, FULL_W, FULL_H)
 	self.glass:ClearAllPoints()
 	local end_ = below and "TOP" or "BOTTOM"
 	self.glass:SetPoint(end_ .. "LEFT", core, end_ .. "LEFT", 0, 0)
@@ -1389,14 +1476,11 @@ function CF:Layout()
 	self.list:SetShown(mode == "list")
 	self.heal:SetShown(mode == "boxes")
 
-	local cols = self:LayoutCooldowns()
-	local w = FULL_W
-	if mode == "solo" then w = cols > 0 and (RIGHT_X + cols * 31 + 7) or (RULE_X + 3) end
-	core:SetSize(w, FULL_H)
+	core:SetSize(solo and SOLO_W or FULL_W, g.height)
 
 	local C = self.clicks
-	At(C.player, core, LEFT_X, 143 - up, LEFT_W, 54)
-	At(C.target, core, LEFT_X, 35 + down, LEFT_W, 30)
+	At(C.player, core, LEFT_X, g.self + g.tall - 52, LEFT_W, 54)
+	At(C.target, core, LEFT_X, g.mob - 2, LEFT_W, 30)
 	Watch(C.player, "unit")
 	Watch(C.target, "unit")
 
@@ -1421,6 +1505,13 @@ function CF:Layout()
 	for _, r in ipairs(self.auraRows) do r:Renew() end
 	self:LayoutSwing()
 	self:Refresh()
+	self:MoveTimers()
+end
+
+--- What the breath bar stands over: the glass, or all of the block when the
+--  target's debuffs and cast are above the glass.
+function CF:Top()
+	return self.mode == "solo" and cfg().target == "top" and self.core or self.glass
 end
 
 function CF:LayoutBoxes()
@@ -1655,8 +1746,7 @@ function CF:UpdateMob()
 	end
 	-- Only on your own does the block shorten: in a group the right half still
 	-- wants its height.
-	local h = (self.mode == "solo" and not on
-		and not (self.casts.focus and self.casts.focus:IsShown())) and REST_H or FULL_H
+	local h = self.heights and (on and self.heights.full or self.heights.rest) or FULL_H
 	if self.glassH ~= h then
 		self.glassH = h
 		self.glass:SetHeight(h)

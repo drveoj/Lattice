@@ -160,7 +160,7 @@ function TM:Anchor()
 		-- to have visible somewhere"). Just over the block, and bigger: it is
 		-- on its own there. By the glass, which drops when nothing is targeted.
 		h:SetScale(A.db.profile.scale * BLOCK_SCALE)
-		h:SetPoint("BOTTOM", CF.glass, "TOP", 0, BLOCK_GAP)
+		h:SetPoint("BOTTOM", CF:Top(), "TOP", 0, BLOCK_GAP)
 	elseif cap then
 		h:SetPoint("TOPRIGHT", cap, "LEFT", 0, LANE_H / 2)
 	else

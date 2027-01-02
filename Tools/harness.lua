@@ -42956,13 +42956,15 @@ section("combat focus: one block in place of the frames, and the frames back", f
 
 	-- WHICH END THE TARGET IS AT -------------------------------------------
 	local function low(f) local _, _, _, _, y = f:GetPoint(1) return -y end
-	check(c.target == "bottom" and low(CF.mobSide) == 109 and low(CF.selfSide) == -86
+	check(c.target == "bottom" and low(CF.selfSide) == -109 and low(CF.mobHealth) == 117
 		and CF.glass:GetPoint(1) == "TOPLEFT", "the target is under you, and the block grows down")
-	check(low(CF.clicks.target) == 144 and low(CF.clicks.player) == 57, "the buttons go with them")
+	check(low(CF.clicks.target) == 115 and low(CF.clicks.player) == 34, "the buttons go with them")
 	c.target = "top"
 	CF:OnConfigChanged()
-	check(low(CF.mobSide) == 0 and low(CF.selfSide) == 0 and low(CF.clicks.target) == 35
+	check(low(CF.mobHealth) == 60 and low(CF.selfSide) == 0 and low(CF.clicks.target) == 58
 		and CF.glass:GetPoint(1) == "BOTTOMLEFT", "or over you, and it grows up")
+	check(CF.core:GetHeight() == 203 and CF.glass:GetHeight() == 203,
+		"in a group the block is one height, whatever the target has")
 	c.target = "bottom"
 	CF:OnConfigChanged()
 
@@ -42989,8 +42991,42 @@ section("combat focus: one block in place of the frames, and the frames back", f
 			{ "Might", 2, 0, nil, 300, GetTime() + 200, "player", true },
 		}
 		fire("UNIT_AURA", "player")
-		check(CF.small.count == 1, "the half-minute seal is not in the small row")
+		check(CF.small.count == 2 and CF.small.icons.short[1]:GetWidth() == 24
+			and CF.small.icons.rest[1]:GetWidth() == 17,
+			"one line of buffs: the half-minute seal big, the long one small after it")
 		_G.__auras.player.HELPFUL = saved
+	end
+
+	-- ONE LINE, AND A SECOND ONLY WHEN IT IS NEEDED ------------------------
+	do
+		local saved = _G.__auras.player.HELPFUL
+		local function many(n)
+			local out = {}
+			for i = 1, n do out[i] = { "Buff " .. i, i, 0, nil, 1800, GetTime() + 900, "player", true } end
+			_G.__auras.player.HELPFUL = out
+			fire("UNIT_AURA", "player")
+			tick(6)
+		end
+		many(8)
+		check(not CF.two and CF.heights.tall == 78, "eight buffs: one line, and no gap over it")
+		_G.__enchants = { mh = { 1800000, 0 }, oh = { 1800000, 0 } }
+		tick(12)
+		check(CF.two, "two poisons in front of them, and they no longer fit")
+		_G.__enchants = {}
+		many(12)
+		check(CF.two and CF.heights.tall == 98, "twelve: a second line, and room made for it")
+		if not camelot then
+			local low, high = CF.small.icons.rest[9], CF.small.icons.rest[11]
+			check(select(5, low:GetPoint(1)) == 0 and select(5, high:GetPoint(1)) == 20,
+				"over the first one")
+		end
+		_G.__inCombat = true
+		many(3)
+		check(CF.two, "nothing moves in a fight")
+		_G.__inCombat = false
+		_G.__auras.player.HELPFUL = saved
+		fire("UNIT_AURA", "player")
+		tick(6)
 	end
 
 	-- THE HEALER'S BOXES ---------------------------------------------------
@@ -43016,12 +43052,36 @@ section("combat focus: one block in place of the frames, and the frames back", f
 	for i = 1, 4 do others[i] = U["party" .. i].exists; U["party" .. i].exists = false end
 	fire("GROUP_ROSTER_UPDATE")
 	tick(6)
-	check(CF.up and CF.mode == "solo" and CF.core:GetWidth() < 460,
-		"always on, alone: the left half and the cooldowns (" .. tostring(CF.core:GetWidth()) .. ")")
+	check(CF.up and CF.mode == "solo" and CF.core:GetWidth() == 344,
+		"always on, alone: one column (" .. tostring(CF.core:GetWidth()) .. ")")
 	U.target.exists = false
 	fire("PLAYER_TARGET_CHANGED")
-	check(not CF.mob:IsShown() and CF.glass:GetHeight() == 115 and CF.core:GetHeight() == 203,
+	local g = CF.heights
+	check(not CF.mob:IsShown() and CF.glass:GetHeight() == g.rest and CF.core:GetHeight() == g.height,
 		"nothing targeted: the glass shortens, the frame under the buttons does not")
+	-- Top to bottom with nothing overlapping, and the target's debuffs and cast
+	-- past the glass: with none of them there is no empty panel.
+	check(g.self == 8 and g.cooldowns >= 8 + g.tall and g.rest >= g.cooldowns + 26 and g.mob >= g.cooldowns + 26
+		and g.full >= g.mob + 26 and g.auras - 24 > g.full and g.cast >= g.auras
+		and g.height >= g.cast + 18, "alone, target below: each part clear of the next")
+	check(low(CF.cooldowns[1]) == g.cooldowns and CF.core:GetWidth() >= 12 + 66 + 8 * 31,
+		"the cooldowns are a row under your bars, and eight fit")
+	check(select(2, TM.holder:GetPoint(1)) == CF.glass, "the breath bar stands on the glass")
+	U.target.exists = true
+	fire("PLAYER_TARGET_CHANGED")
+	check(CF.glass:GetHeight() == g.full, "a target: the glass reaches round its health")
+	c.target = "top"
+	CF:OnConfigChanged()
+	g = CF.heights
+	local over = g.height - g.full     -- where the glass begins
+	check(g.cast + 18 <= g.auras - 24 and g.auras < over and g.mob >= over + 8
+		and g.self >= g.mob + 26 and g.cooldowns >= g.self + g.tall and g.height >= g.cooldowns + 26,
+		"alone, target above: the same the other way up")
+	check(select(2, TM.holder:GetPoint(1)) == CF.core, "and the breath bar clears its debuffs")
+	c.target = "bottom"
+	CF:OnConfigChanged()
+	U.target.exists = false
+	fire("PLAYER_TARGET_CHANGED")
 	U.pet.exists = true
 	tick(6)
 	check(CF.mode == "list" and CF:Tank() == "pet", "with a pet, the list, and the pet is the tank")
