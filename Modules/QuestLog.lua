@@ -1010,20 +1010,9 @@ local function Build()
 	-- only combat-safe close, which is the same reason nothing here goes near
 	-- ShowUIPanel.
 	--
-	-- Keyboard input is propagated by default and only swallowed for the one key
-	-- we act on, or the window would eat every movement key while it is open.
-	win:EnableKeyboard(true)
-	if win.SetPropagateKeyboardInput then win:SetPropagateKeyboardInput(true) end
-	win:SetScript("OnKeyDown", function(self, key)
-		if key ~= "ESCAPE" then
-			self:SetPropagateKeyboardInput(true)
-			return
-		end
-		-- Swallowed either way. Handing ESC onward reaches CloseSpecialWindows,
-		-- which closes through the combat-blocked HideUIPanel - so mid-fight the
-		-- window would stay open and the player would get an "Interface action
-		-- blocked" message instead.
-		self:SetPropagateKeyboardInput(false)
+	-- Any other key passes through, or the window would eat every movement key
+	-- while it is open. Escape leaves the search first, then closes.
+	A:TakeEscape(win, function(self)
 		if self.head.search.box:HasFocus() then
 			self.head.search.box:ClearFocus()
 		else
@@ -1214,22 +1203,9 @@ local function BuildConfirm()
 	box.no:SetAction(function() QL:CloseConfirm() end)
 	box.yes:SetAction(function() QL:ConfirmAbandon() end)
 
-	-- Escape closes it. ONLY escape is swallowed.
-	--
-	-- Setting SetPropagateKeyboardInput(false) once and leaving it there turned
-	-- this into a total input lockout: no movement, no keybinds, no chat, for as
-	-- long as a dialog reachable mid-fight was on screen. Blizzard's own
-	-- StaticPopup swallows nothing but the keys it acts on, and neither does this.
-	dim:EnableKeyboard(true)
-	if dim.SetPropagateKeyboardInput then dim:SetPropagateKeyboardInput(true) end
-	dim:SetScript("OnKeyDown", function(self, key)
-		if key ~= "ESCAPE" then
-			if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(true) end
-			return
-		end
-		if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(false) end
-		QL:CloseConfirm()
-	end)
+	-- Escape closes it; any other key passes through. Holding them all was once a
+	-- total input lockout: no movement, no keybinds, no chat.
+	A:TakeEscape(dim, function() QL:CloseConfirm() end)
 
 	return dim
 end

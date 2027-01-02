@@ -28801,8 +28801,9 @@ do
 	-- A dialog reachable mid-fight that swallows every key is a total input
 	-- lockout: no movement, no keybinds, no chat, until the player finds the box.
 	-- Start from swallowed, so the check proves the handler RESTORES propagation
-	-- rather than merely never having cleared it.
-	dim:SetPropagateKeyboardInput(false)
+	-- rather than merely never having cleared it. Through the guard, which
+	-- remembers the value and would not see a direct write.
+	A:SetPropagate(dim, false)
 	dim:GetScript("OnKeyDown")(dim, "W")
 	check(dim.__propagate == true,
 		"a movement key pressed while the dialog is up still reaches the game")
@@ -30128,6 +30129,149 @@ do
 		.. " otherwise cancel the dialog under the cursor")
 	dim:GetScript("OnMouseDown")(dim, "LeftButton")
 	check(not dim:IsShown(), "but a left-click does")
+end
+
+print("== Escape windows: no blocked call and no trapped key in a fight (#48) ==")
+do
+	local W = A.Widgets
+	local function press(f, key) f:GetScript("OnKeyDown")(f, key) end
+	local function openLog() QLog:Show() end
+	local function openAbandon()
+		QLog:Show()
+		for _, e in ipairs(QLog.entries) do
+			if e.title == "Prowlers of the Barrens" then QLog:Select(e.key) end
+		end
+		QLog:AskAbandon()
+	end
+
+	-- `forget` puts a window back to never having been shown. The dialogs are
+	-- built again; the log is built once, so only what it knows is cleared.
+	local windows = {
+		{ name = "shared confirm",
+			open = function() W.Confirm({ text = "Sure?" }) end,
+			frame = function() return W.ConfirmBox():GetParent() end,
+			forget = function()
+				for i = 1, 60 do
+					local n = debug.getupvalue(W.Confirm, i)
+					if n == "confirm" then debug.setupvalue(W.Confirm, i, nil) return end
+				end
+				check(false, "the shared confirm could not be reset for its test")
+			end },
+		{ name = "bank bag confirm",
+			open = function() Bg:AskBuyBankSlot() end,
+			frame = function() return Bg.confirm end,
+			forget = function() Bg.confirm = nil end },
+		{ name = "quest log",
+			open = openLog,
+			frame = function() return QLog.win end,
+			forget = function()
+				local f = QLog.win
+				f.__propagating, f.__pendingPropagate, f.__propagate = nil, nil, false
+			end },
+		{ name = "abandon confirm",
+			open = openAbandon,
+			frame = function() return QLog.confirm end,
+			forget = function() QLog.confirm = nil end },
+	}
+
+	QLog:Hide()
+	_G.__drainTimers(1)
+	for _, w in ipairs(windows) do
+		local n = w.name .. ": "
+
+		-- Open when the fight starts.
+		w.open()
+		local f = w.frame()
+		check(f:IsShown() and f:IsKeyboardEnabled() and f.__propagate == true,
+			n .. "open, it listens and passes keys on")
+		_G.__inCombat = true
+		_G.__propagateCalls = 0
+		press(f, "Z")
+		check(_G.__propagateCalls == 0 and f.__propagate == true,
+			n .. "an ordinary key in a fight makes no restricted call and reaches the game")
+		press(f, "ESCAPE")
+		check(not f:IsShown() and _G.__propagateCalls == 0,
+			n .. "Escape in a fight closes it with no restricted call")
+		_G.__drainTimers(1)
+		_G.__inCombat = false
+		check(f.__propagate == true and f.__pendingPropagate == nil,
+			n .. "the end of the fight leaves keys passing")
+
+		-- Opened again afterwards.
+		w.open()
+		press(f, "W")
+		check(f:IsKeyboardEnabled() and f.__propagate == true,
+			n .. "opened after the fight, other keys pass")
+		press(f, "ESCAPE")
+		check(not f:IsShown() and f.__propagate == false,
+			n .. "and Escape closes it and is held")
+		_G.__drainTimers(1)
+		check(f.__propagate == true, n .. "then keys are put back to passing")
+
+		-- A fight that starts before the put-back.
+		w.open()
+		press(f, "ESCAPE")
+		_G.__inCombat = true
+		_G.__drainTimers(1)
+		check(not f:IsKeyboardEnabled(),
+			n .. "a fight starting right after Escape leaves it deaf, not holding every key")
+		_G.__inCombat = false
+		check(f.__propagate == true, n .. "and it passes keys once the fight ends")
+
+		-- First shown in a fight.
+		w.forget()
+		_G.__inCombat = true
+		_G.__propagateCalls = 0
+		w.open()
+		f = w.frame()
+		check(f:IsShown() and not f:IsKeyboardEnabled() and _G.__propagateCalls == 0,
+			n .. "first shown in a fight, it does not capture the keyboard")
+		f:Hide()
+		_G.__inCombat = false
+		w.open()
+		check(f:IsKeyboardEnabled() and f.__propagate == true,
+			n .. "and it listens the next time it opens")
+		press(f, "ESCAPE")
+		check(not f:IsShown(), n .. "where Escape closes it")
+		_G.__drainTimers(1)
+		QLog:Hide()
+	end
+
+	-- The quest log stays open when Escape only leaves the search.
+	local win = QLog.win
+	local box = win.head.search.box
+	for _, fight in ipairs({ false, true }) do
+		local when = fight and "in a fight" or "out of a fight"
+		QLog:Show()
+		_G.__inCombat = fight
+		box:SetFocus()
+		press(win, "ESCAPE")
+		check(win:IsShown() and not box:HasFocus(),
+			"quest log: Escape leaves the search first, " .. when)
+		_G.__drainTimers(1)
+		_G.__inCombat = false
+		check(win:IsShown() and win:IsKeyboardEnabled() and win.__propagate == true,
+			"quest log: and the open window still passes keys, " .. when)
+		_G.__inCombat = fight
+		press(win, "ESCAPE")
+		check(not win:IsShown(), "quest log: a second Escape closes it, " .. when)
+		_G.__drainTimers(1)
+		_G.__inCombat = false
+	end
+end
+
+print("== the keyboard guard: the latest request wins (#48) ==")
+do
+	local f = CreateFrame("Frame", nil, UIParent)
+	A:SetPropagate(f, true)
+	_G.__inCombat = true
+	A:SetPropagate(f, false)
+	check(f.__pendingPropagate == false, "a change asked for in a fight waits")
+	check(A:SetPropagate(f, true) == true and f.__pendingPropagate == nil
+		and not A.__propagateQueue[f],
+		"asking for what it already holds drops the older waiting change")
+	_G.__inCombat = false
+	check(f.__propagate == true, "so the end of the fight leaves propagation on")
 end
 
 print("== bags: the modal is not glass ==")

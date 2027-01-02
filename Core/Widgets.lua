@@ -3721,17 +3721,8 @@ local function BuildConfirm()
 	box.yes:SetAction(function() answer("onYes") end)
 	box.mid:SetAction(function() answer("onMid") end)
 
-	-- Only Escape is swallowed; anything else passes through.
-	dim:EnableKeyboard(true)
-	if dim.SetPropagateKeyboardInput then dim:SetPropagateKeyboardInput(true) end
-	dim:SetScript("OnKeyDown", function(self, key)
-		if key ~= "ESCAPE" then
-			if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(true) end
-			return
-		end
-		if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(false) end
-		W.CloseConfirm()
-	end)
+	-- Escape cancels; any other key passes through.
+	A:TakeEscape(dim, function() W.CloseConfirm() end)
 	return dim
 end
 

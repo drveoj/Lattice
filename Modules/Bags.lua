@@ -3137,18 +3137,8 @@ local function BuildConfirm()
 	box.no:SetAction(function() Bags:CloseConfirm() end)
 	box.yes:SetAction(function() Bags:ConfirmBuyBankSlot() end)
 
-	-- Escape closes it, and ONLY escape is swallowed. Setting propagation false
-	-- once and leaving it there turns a dialog into a total input lockout.
-	dim:EnableKeyboard(true)
-	if dim.SetPropagateKeyboardInput then dim:SetPropagateKeyboardInput(true) end
-	dim:SetScript("OnKeyDown", function(self, key)
-		if key ~= "ESCAPE" then
-			if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(true) end
-			return
-		end
-		if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(false) end
-		Bags:CloseConfirm()
-	end)
+	-- Escape closes it; any other key passes through.
+	A:TakeEscape(dim, function() Bags:CloseConfirm() end)
 
 	return dim
 end

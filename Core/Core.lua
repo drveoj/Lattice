@@ -838,7 +838,13 @@ function A:SetPropagate(frame, value)
 	-- CinematicTaxi seeds its cache the same way and does NOT have this problem,
 	-- because it calls SetPropagateKeyboardInput explicitly first and sets the
 	-- cache after. Copying the cache without the call was the mistake.
-	if frame.__propagating ~= nil and frame.__propagating == value then return true end
+	if frame.__propagating ~= nil and frame.__propagating == value then
+		-- The latest request wins: an older change still waiting for the end of
+		-- the fight is dropped (#48).
+		frame.__pendingPropagate = nil
+		if propagateQueue then propagateQueue[frame] = nil end
+		return true
+	end
 
 	if InCombatLockdown and InCombatLockdown() then
 		frame.__pendingPropagate = value
@@ -863,6 +869,29 @@ function A:SetPropagate(frame, value)
 	frame:SetPropagateKeyboardInput(value)
 	frame.__propagating, frame.__pendingPropagate = value, nil
 	return true
+end
+
+--- Escape runs `onEscape`; every other key goes to the game (#48).
+--
+--  The keyboard is on only while propagation is known to be on. So a window
+--  first shown in a fight takes no keys until it is next opened, and one still
+--  open when a fight starts just after Escape goes deaf rather than hold them.
+--  In a fight Escape still runs `onEscape`, but reaches the game as well.
+--
+--  Call it after the frame's own SetScript("OnShow"), which would replace it.
+function A:TakeEscape(frame, onEscape)
+	local function listen() frame:EnableKeyboard(A:SetPropagate(frame, true)) end
+	frame:HookScript("OnShow", listen)
+	frame:SetScript("OnKeyDown", function(self, key)
+		if key ~= "ESCAPE" then
+			A:SetPropagate(self, true)
+			return
+		end
+		A:SetPropagate(self, false)
+		onEscape(self)
+		-- Put back here rather than on the next key, which may be in a fight.
+		C_Timer.After(0.1, listen)
+	end)
 end
 
 -- ---------------------------------------------------------------------------
