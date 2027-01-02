@@ -6171,6 +6171,15 @@ if _G.__flavour == "camelot" then
 		return _G.__SecretStandIn()
 	end
 end
+-- And power's: secret when the unit's power is. Recorded, as health's is.
+if _G.__flavour == "camelot" then
+	_G.__powerCurveCalls = {}
+	function UnitPowerPercent(u, powerType, unmodified, curve)
+		local s = _G.__SecretStandIn()
+		_G.__powerCurveCalls[#_G.__powerCurveCalls + 1] = { unit = u, curve = curve, gave = s }
+		return s
+	end
+end
 -- SecretReturns on camelot, always, so there the mock never hands back anything
 -- that can be read: a fresh stand-in per call, kept so a test can see it reached
 -- the bar untouched. Era answers a plain number.
@@ -43038,6 +43047,93 @@ section("combat focus: one block in place of the frames, and the frames back", f
 		Enum.CooldownViewerCategory = K
 		raised("the tracker")
 		CF:Layout()
+	end
+
+	-- THE BARS UNDER THE BARS ----------------------------------------------
+	do
+		local function at(f) local _, _, _, x = f:GetPoint(1) return x, f:GetWidth() end
+		local hx, hw = at(CF.health)
+		local px, pw = at(CF.power)
+		check(px == hx + 10 and (CF.comboOn or pw == hw - 20),
+			"your power bar runs between the health bar's round ends (" .. px .. ", " .. pw .. ")")
+		local mx, mw = at(CF.mobHealth)
+		local qx, qw = at(CF.mobPower)
+		check(qx == mx + 10 and qw == mw - 20, "and the target's under its own")
+		local tt = units.targettarget
+		for _, on in ipairs({ false, true, false }) do
+			units.targettarget = { exists = on, name = "Somebody", health = 1, healthMax = 1 }
+			CF:UpdateMob()
+			local _, w = at(CF.mobHealth)
+			local _, p = at(CF.mobPower)
+			check(w == (on and 228 or hw) and p == w - 20 and CF.pill:IsShown() == on,
+				on and "the mob has a target: its bar makes room for the name"
+					or "the mob has none: its bar is as wide as yours")
+		end
+		units.targettarget = tt
+		CF:UpdateMob()
+		local t, mine = units.target, UnitPowerMax
+		local was = { t.power, t.powerMax, t.powerToken }
+		t.power, t.powerMax = 0, 0
+		CF:UpdateMob()
+		check(not CF.mobPower:IsShown(), "a target with no power has no power bar")
+		if camelot then
+			UnitPowerMax = function(u) if u == "target" then return _G.__SecretStandIn() end return mine(u) end
+			local alpha
+			local set = CF.mobPower.SetAlpha
+			CF.mobPower.SetAlpha = function(_, a) alpha = a end
+			CF:UpdateMob()
+			local call = _G.__powerCurveCalls[#_G.__powerCurveCalls]
+			check(call and call.unit == "target" and rawequal(call.gave, alpha)
+				and call.curve.points[1][1] == 0 and call.curve.points[1][2] == 0
+				and call.curve.points[#call.curve.points][2] == 1,
+				"and where the client will not say, it fades the bar out at nothing itself")
+			UnitPowerMax = mine
+			t.power, t.powerMax, t.powerToken = 0, 100, "MANA"
+			CF:UpdateMob()
+			check(alpha == 1, "a caster out of mana keeps its empty bar, where that can be read")
+			CF.mobPower.SetAlpha = set
+		end
+		t.power, t.powerMax, t.powerToken = was[1], was[2], was[3]
+		CF:UpdateMob()
+	end
+
+	-- THE SETTINGS PAGE'S PREVIEW ------------------------------------------
+	do
+		local OW = A.OptionsWindow
+		A.Options:Open("combatfocus")
+		local pv = OW.frame.pageFrame.preview
+		local P = pv.focus
+		check(OW:OnFocus() and P and P:IsShown() and not (pv.player and pv.player:IsShown()),
+			"the Combat Focus page previews the block, not the unit frames")
+		check(P and P:GetHeight() * P.fit <= pv:GetHeight() - 30, "fitted to its strip")
+		local role, target, show = c.role, c.target, c.show
+		c.role, c.target = "healer", "bottom"
+		OW:PaintPage()
+		local _, _, _, _, low1 = P.mob:GetPoint(1)
+		check(P.heal:IsShown() and not P.list:IsShown(), "a healer's has the party's boxes")
+		c.role, c.target = "tank", "top"
+		OW:PaintPage()
+		local _, _, _, _, low2 = P.mob:GetPoint(1)
+		check(P.list:IsShown() and not P.heal:IsShown() and low2 > low1
+			and P.rows[1].threat.name:GetText() == UnitName("player"),
+			"a tank's has the threat, you at the head of it, and the target goes where it is put")
+		c.show = "off"
+		OW:PaintPage()
+		check(P:GetAlpha() < 0.5, "and switched off, it is faint")
+		c.role, c.target, c.show = role, target, show
+		OW:ShowPage(OW:Page("unitframes"), 1)
+		check(not P:IsShown() and pv.player:IsShown(), "back on Unit frames, its own preview")
+		-- THE MAP'S NAMES are over what they are written on.
+		local covered = {}
+		for _, n in ipairs(OW.nodes or {}) do
+			local b = n.button
+			if b and b.body and b.label:GetParent():GetFrameLevel() <= b.body:GetFrameLevel() then
+				covered[#covered + 1] = n.key
+			end
+		end
+		check(#(OW.nodes or {}) > 0 and #covered == 0, "no name on the map is under its own shape ("
+			.. table.concat(covered, " ") .. ")")
+		A.Options:Close()
 	end
 
 	-- WHICH END THE TARGET IS AT -------------------------------------------

@@ -52,6 +52,13 @@ local HOME_Y = 190          -- above the bottom of the screen, at the rest's sca
 local SOLO_W   = 344
 local LEFT_X, LEFT_W   = 12, 320
 local RIGHT_X, RIGHT_W = 352, 316
+-- A bar under a health bar starts where that one's round end straightens, and
+-- stops where the other begins: as wide, its own small ends stuck out past the
+-- curve (Joe, 2027-01-02). Half the health bar's height.
+local IN = 10
+local UNDER_X, UNDER_W = LEFT_X + IN, LEFT_W - IN * 2
+local MOB_W = 228              -- the target's health with its own target beside it
+local COMBO_W = 198            -- the power bar with combo points beside it
 local RULE_X   = 341
 local SHORT    = 60            -- a buff this long or less is a big one
 local COOLDOWN_MIN = 10        -- seconds: what counts as a cooldown worth a slot
@@ -217,6 +224,30 @@ local function FillPower(bar, unit)
 	if not has then return end
 	Fill(bar, Dead(unit) and 0 or UnitPower(unit), max)
 	bar:SetColors(Palette:PowerColor(unit))
+end
+
+local poolCurve
+--- The target's, which has to earn its place. The client keeps its pool secret,
+--  nothing included, so whether there is one cannot be asked: how full it is
+--  goes through a curve that is clear at nothing and solid from there, and the
+--  client fades the bar by it. A pool run dry looks like none.
+local function FillTargetPower(bar)
+	local max = UnitPowerMax("target")
+	FillPower(bar, "target")
+	if not (UnitPowerPercent and C_CurveUtil and C_CurveUtil.CreateCurve) then return end
+	local _, token = UnitPowerType("target")
+	if not A.IsSecret(max, token) and token == "MANA" then
+		bar:SetAlpha(1)
+		return
+	end
+	if not poolCurve then
+		poolCurve = C_CurveUtil.CreateCurve()
+		poolCurve:SetType(Enum.LuaCurveType.Linear)
+		poolCurve:AddPoint(0, 0)
+		poolCurve:AddPoint(0.005, 1)
+		poolCurve:AddPoint(1, 1)
+	end
+	bar:SetAlpha(UnitPowerPercent("target", nil, false, poolCurve))
 end
 
 local function Grouped()
@@ -744,8 +775,7 @@ function CF:BuildMob(host)
 	m:SetAllPoints(host)
 	self.mob = m
 	-- Where each of these goes is PlaceMob's: it depends on which end it is at.
-	self.mobHealth = NamedBar(m, 228, 20, 13)
-	self.mobHealth.name:SetWidth(214)
+	self.mobHealth = NamedBar(m, LEFT_W, 20, 13)
 	self.pill = NamedBar(m, 86, 20, 12)
 	self.pill.name:ClearAllPoints()
 	self.pill.name:SetPoint("CENTER", self.pill.top, "CENTER", 0, 0)
@@ -754,6 +784,7 @@ function CF:BuildMob(host)
 	self.pill.bar:SetMinMaxValues(0, 1)
 	self.pill.bar:SetValue(1)
 	self.mobPower = W.CreateBar(m, { height = 4, smooth = false, caps = true })
+	self:SizeMob(false)
 	self.casts.target = CastBar(m, "target", LEFT_W, 18, GOLD)
 
 	local _, class = UnitClass("player")
@@ -818,11 +849,22 @@ function CF:Heights(solo, cooldowns, below, two)
 	return g
 end
 
+--- As wide as yours, until the mob has a target of its own to name beside it
+--  (Joe, 2027-01-02: "ugly otherwise").
+function CF:SizeMob(beside)
+	if self.mobBeside == beside then return end
+	self.mobBeside = beside
+	local w = beside and MOB_W or LEFT_W
+	self.mobHealth:SetWidth(w)
+	self.mobHealth.name:SetWidth(w - 14)
+	self.mobPower:SetWidth(w - IN * 2)
+end
+
 function CF:PlaceMob(g)
 	local m = self.mob
-	At(self.mobHealth, m, LEFT_X, g.mob, 228, 20)
+	At(self.mobHealth, m, LEFT_X, g.mob)
 	At(self.pill, m, 246, g.mob, 86, 20)
-	At(self.mobPower, m, LEFT_X, g.mob + 22, 228, 4)
+	At(self.mobPower, m, UNDER_X, g.mob + 22)
 	self.mobBuffs:Place(LEFT_X, g.auras)
 	self.mobDebuffs:Place(LEFT_X + LEFT_W, g.auras)
 	At(self.casts.target, m, LEFT_X, g.cast, LEFT_W, 18)
@@ -889,22 +931,22 @@ function CF:BuildSelf(host)
 
 	self.health = At(NamedBar(host, LEFT_W, 20, 13), host, LEFT_X, 145, LEFT_W, 20)
 	self.health.bar:AddAbsorb(false)
-	self.power = At(NamedBar(host, LEFT_W, 13, 10), host, LEFT_X, 167, LEFT_W, 13)
+	self.power = At(NamedBar(host, UNDER_W, 13, 10), host, UNDER_X, 167, UNDER_W, 13)
 	self.combo = {}
 	for i = 1, 5 do
 		local d = W.Diamond(self.health.top, 13)
-		d.fill:SetPoint("CENTER", host, "TOPLEFT", LEFT_X + 228 + (i - 1) * 21, -173.5)
+		d.fill:SetPoint("CENTER", host, "TOPLEFT", LEFT_X + 219 + (i - 1) * 21, -173.5)
 		self.combo[i] = d
 	end
 
 	-- The swing, or the cast that takes its place.
-	local under = At(NamedBar(host, LEFT_W, 13), host, LEFT_X, 182, LEFT_W, 13)
+	local under = At(NamedBar(host, UNDER_W, 13), host, UNDER_X, 182, UNDER_W, 13)
 	self.swingTrack = under
 	local sw = CreateFrame("Frame", nil, host)
-	At(sw, host, LEFT_X, 182, LEFT_W, 13)
+	At(sw, host, UNDER_X, 182, UNDER_W, 13)
 	self.swingHost = sw
 	local function hand(label)
-		local f = NamedBar(sw, LEFT_W, 13, 10)
+		local f = NamedBar(sw, UNDER_W, 13, 10)
 		f.track:Hide()
 		f.bar:SetColors(SWING)
 		f.name:SetText(label)
@@ -914,7 +956,7 @@ function CF:BuildSelf(host)
 		return f
 	end
 	self.mainHand, self.offHand = hand(L.combat_focus.main_hand), hand(L.combat_focus.off_hand)
-	self.casts.player = At(CastBar(host, "player", LEFT_W, 13, CAST), host, LEFT_X, 182, LEFT_W, 13)
+	self.casts.player = At(CastBar(host, "player", UNDER_W, 13, CAST), host, UNDER_X, 182, UNDER_W, 13)
 end
 
 --- What is on each weapon. Nothing fires when one runs out, so it is asked.
@@ -963,7 +1005,7 @@ function CF:LayoutSwing()
 	local two = (OffhandHasWeapon and OffhandHasWeapon()) and true or false
 	if self.twoHands ~= two then
 		self.twoHands = two
-		local w = two and (LEFT_W - 6) / 2 or LEFT_W
+		local w = two and (UNDER_W - 6) / 2 or UNDER_W
 		At(self.mainHand, self.swingHost, 0, 0, w, 13)
 		At(self.offHand, self.swingHost, w + 6, 0, w, 13)
 		self.offHand:SetShown(two)
@@ -990,7 +1032,7 @@ function CF:BuildRow(host, unit)
 	r.shield:Hide()
 	if unit ~= "player" then
 		r.health = At(NamedBar(r, 66, 13), r, 150, 0, 66, 13)
-		r.power = At(W.CreateBar(r, { height = 4, smooth = false, caps = true }), r, 150, 14, 66, 4)
+		r.power = At(W.CreateBar(r, { height = 4, smooth = false, caps = true }), r, 156, 14, 54, 4)
 		AuraRow(r, { unit = unit, right = false, groups = {
 			{ key = "yours", filter = "HARMFUL|RAID", size = 19, max = 4, typed = true, test = Yours },
 			{ key = "others", filter = "HARMFUL|!RAID", size = 19, max = 4, typed = true } } })
@@ -1816,11 +1858,12 @@ function CF:UpdateMob()
 	m.name:SetText((UnitName("target")))
 	FillHealth(m.bar, "target")
 	m.bar:SetColors(Palette:HealthColor("target"))
-	FillPower(self.mobPower, "target")
+	FillTargetPower(self.mobPower)
 
 	local who = "targettarget"
 	local has = UnitExists(who) and true or false
 	self.pill:SetShown(has)
+	self:SizeMob(has)
 	if has then
 		self.pill.name:SetFormattedText(L.combat_focus.on_who, (UnitName(who)))
 		local player = UnitIsPlayer(who)
@@ -1860,7 +1903,7 @@ function CF:UpdateSelf()
 	if self.comboOn ~= combo then
 		self.comboOn = combo
 		self.comboAt = nil
-		p:SetWidth(combo and 208 or LEFT_W)
+		p:SetWidth(combo and COMBO_W or UNDER_W)
 		for _, d in ipairs(self.combo) do
 			d.fill:SetShown(combo)
 			d.rim:SetShown(combo)
@@ -1888,6 +1931,224 @@ function CF:UpdateEdge()
 	self.edge, self.edged = s, true
 	self.glass:SetEdgeColor(s or Palette.c.glassEdge)
 	self.glass:SetRimGlow(s)
+end
+
+-- ---------------------------------------------------------------------------
+-- the settings page's preview
+--
+-- The block in a group, from the same pieces and the same heights, with a
+-- made-up fight in it: who you are and your cooldowns are real. Nothing here
+-- asks the client about a unit in a fight, so nothing can be secret.
+-- ---------------------------------------------------------------------------
+
+local ICON = "Interface\\Icons\\"
+local SAMPLE_BUFFS = { { "Spell_Holy_PowerWordShield", 24, "18" }, { "Spell_Holy_WordFortitude", 17 },
+	{ "Spell_Nature_Regeneration", 17 }, { "Spell_Holy_MagicalSentry", 17 } }
+local SAMPLE_PARTY = {
+	{ class = "WARRIOR", power = "rage", health = 0.72, full = 0.45, threat = 100 },
+	{ class = "MAGE", power = "power", health = 1, full = 0.6, threat = 64, debuff = "Spell_Shadow_ShadowWordPain" },
+	{ class = "ROGUE", power = "energy", health = 0.85, full = 0.8, threat = 51 },
+	{ class = "PRIEST", power = "power", health = 0.3, full = 0.35, threat = 22 },
+}
+
+local function SampleIcon(parent, file, size, edge, say)
+	local b = CreateFrame("Frame", nil, parent)
+	b:SetSize(size, size)
+	local icon, timer = Dress(b, { edge = edge }, size)
+	icon:SetTexture(ICON .. file)
+	timer:SetText(say or "")
+	return b
+end
+
+local function SampleBar(f, share, colour)
+	f:SetMinMaxValues(0, 1)
+	f:SetValue(share)
+	f:SetColors(colour)
+end
+
+local function BuildSample(strip)
+	local p = CreateFrame("Frame", nil, strip)
+	p:SetSize(FULL_W, FULL_H)
+	p.glass = Glass.CreatePanel(p, { corner = 14, fill = "glassStrong" })
+	p.glass:SetAllPoints(p)
+	p.glass:SetFrameLevel(p:GetFrameLevel())
+	local art = CreateFrame("Frame", nil, p)
+	art:SetAllPoints(p)
+	art:SetFrameLevel(p:GetFrameLevel() + 2)
+	p.art = art
+	local names = {}
+	local myName = UnitName("player")
+	for n in tostring(L.options.raid_frames.preview_names):gmatch("[^,]+") do
+		if n ~= myName then names[#names + 1] = n end
+	end
+
+	-- Yours, in BuildSelf's own coordinates.
+	local me = CreateFrame("Frame", nil, art)
+	p.me = me
+	p.health = At(NamedBar(me, LEFT_W, 20, 13), me, LEFT_X, 145, LEFT_W, 20)
+	p.power = At(NamedBar(me, UNDER_W, 13, 10), me, UNDER_X, 167, UNDER_W, 13)
+	p.cast = At(NamedBar(me, UNDER_W, 13), me, UNDER_X, 182, UNDER_W, 13)
+	SampleBar(p.cast.bar, 0.55, CAST)
+	local x = LEFT_X
+	for _, b in ipairs(SAMPLE_BUFFS) do
+		At(SampleIcon(me, b[1], b[2], nil, b[3]), me, x, ICONS - b[2])
+		x = x + b[2] + 4
+	end
+	At(SampleIcon(me, "Spell_Shadow_CurseOfTounges", 24, PURPLE, "9"), me, LEFT_X + LEFT_W - 24, ICONS - 24)
+
+	-- The target.
+	p.mob = NamedBar(art, MOB_W, 20, 13)
+	p.pill = NamedBar(art, 86, 20, 12)
+	p.pill.name:ClearAllPoints()
+	p.pill.name:SetPoint("CENTER", p.pill.top, "CENTER", 0, 0)
+	p.pill.name:SetJustifyH("CENTER")
+	p.pill.name:SetWidth(80)
+	p.mob.name:SetText(L.options.combat_focus.target.name)
+	p.mobPower = W.CreateBar(art, { height = 4, smooth = false, caps = true })
+	p.mobCast = NamedBar(art, LEFT_W, 18, 12)
+	SampleBar(p.mobCast.bar, 0.6, GOLD)
+	p.mobCast.value:SetText(L.combat_focus.interrupt)
+	p.mobBuff = SampleIcon(art, "Spell_Holy_Renew", 18)
+	p.mobDebuff = SampleIcon(art, "Ability_Warrior_Sunder", 24, RED, "12")
+
+	-- The other half: threat and health, or the healer's boxes.
+	local line = art:CreateTexture(nil, "ARTWORK")
+	line:SetTexture(Media.texture.flat)
+	line:SetWidth(1)
+	line:SetPoint("TOP", art, "TOPLEFT", RULE_X, -10)
+	line:SetPoint("BOTTOM", art, "BOTTOMLEFT", RULE_X, 10)
+	p.rule = line
+	p.list = CreateFrame("Frame", nil, art)
+	p.list:SetAllPoints(art)
+	Title(p.list, L.combat_focus.threat):SetPoint("TOPLEFT", p.list, "TOPLEFT", RIGHT_X + 2, -5)
+	Title(p.list, L.combat_focus.health):SetPoint("TOPLEFT", p.list, "TOPLEFT", RIGHT_X + 150, -5)
+	p.rows = {}
+	for i = 1, 5 do
+		local r = CreateFrame("Frame", nil, p.list)
+		At(r, p.list, RIGHT_X, 20 + (i - 1) * 24, RIGHT_W, 20)
+		r.threat = At(NamedBar(r, 140, 18, 12), r, 0, 0, 140, 18)
+		r.health = At(NamedBar(r, 66, 13), r, 150, 0, 66, 13)
+		r.power = At(W.CreateBar(r, { height = 4, smooth = false, caps = true }), r, 156, 14, 54, 4)
+		r.debuff = At(SampleIcon(r, "Spell_Shadow_ShadowWordPain", 19, PURPLE), r, 224, 0)
+		p.rows[i] = r
+	end
+	p.heal = CreateFrame("Frame", nil, art)
+	p.heal:SetAllPoints(art)
+	Title(p.heal, L.combat_focus.party):SetPoint("TOPLEFT", p.heal, "TOPLEFT", RIGHT_X + 2, -5)
+	for i, s in ipairs(SAMPLE_PARTY) do
+		s.name = names[i] or ""
+		local w = i == 1 and RIGHT_W or 101
+		local b = NamedBar(p.heal, w, 61, 13, true)
+		At(b, p.heal, RIGHT_X + math.max(0, i - 2) * 107, i == 1 and 20 or 92, w, 61)
+		b.name:ClearAllPoints()
+		b.name:SetPoint("TOPLEFT", b.top, "TOPLEFT", 6, -5)
+		b.name:SetText(s.name)
+		SampleBar(b.bar, s.health, s.health <= LOW and RED or GREEN)
+		if s.debuff then
+			At(SampleIcon(b.top, s.debuff, 19, PURPLE), b.top, w - 23, 38)
+			Outline(b, PURPLE)
+		end
+		local pw = At(W.CreateBar(p.heal, { height = 3, smooth = false, caps = true }), b, 0, 63, w, 3)
+		SampleBar(pw, s.full, Palette.c[s.power])
+	end
+
+	p.assist = CreateFrame("Frame", nil, art)
+	At(p.assist, art, RIGHT_X, 148, RIGHT_W, 18)
+	Title(p.assist, L.combat_focus.assist):SetPoint("LEFT", p.assist, "LEFT", 2, 0)
+	local who = At(NamedBar(p.assist, 76, 17, 12), p.assist, 36, 0, 76, 17)
+	who.name:SetWidth(66)
+	who.name:SetText(names[1] or "")
+	SampleBar(who.bar, 1, Palette:ClassColorOf("WARRIOR") or PET)
+	Title(p.assist, L.combat_focus.same_target):SetPoint("LEFT", p.assist, "LEFT", 120, 0)
+
+	p.cdTitle = Title(art, L.combat_focus.cooldowns)
+	p.cdTitle:SetPoint("TOPLEFT", art, "TOPLEFT", RIGHT_X + 2, -178)
+	p.cds = {}
+	strip.focus = p
+	return p
+end
+
+--- Drawn in the options window's strip, `w` by `h` at x, y. By the settings:
+--  the role, which end the target is at, the size, the cooldowns; and faint
+--  when it is switched off.
+function CF:PaintPreview(strip, x, y, w, h)
+	local p = strip.focus or BuildSample(strip)
+	p:Show()
+	p:SetAlpha(cfg().show == "off" and 0.35 or 1)
+	-- Its size against the strip's most, which is as large as there is room for.
+	local k = math.min(w / FULL_W, h / FULL_H)
+	k = k * math.max(0.5, math.min(1, self:Size() / 1.2))
+	p:SetScale(k)
+	p:ClearAllPoints()
+	p:SetPoint("CENTER", strip, "TOPLEFT", (x + w / 2) / k, -(y + h / 2) / k)
+	local edge = Palette.c.glassEdge
+	p.rule:SetVertexColor(edge[1], edge[2], edge[3], edge[4] or 1)
+
+	local g = self:Heights(false, true, cfg().target ~= "top", false)
+	At(p.me, p.art, 0, g.self + g.tall - SELF_END, FULL_W, FULL_H)
+	At(p.mob, p.art, LEFT_X, g.mob, MOB_W, 20)
+	At(p.pill, p.art, 246, g.mob, 86, 20)
+	At(p.mobPower, p.art, UNDER_X, g.mob + 22, MOB_W - IN * 2, 4)
+	At(p.mobBuff, p.art, LEFT_X, g.auras - 18)
+	At(p.mobDebuff, p.art, LEFT_X + LEFT_W - 24, g.auras - 24)
+	At(p.mobCast, p.art, LEFT_X, g.cast, LEFT_W, 18)
+	local mine = ClassColour("player")
+	p.health.name:SetText((UnitName("player")))
+	SampleBar(p.health.bar, 0.8, mine)
+	p.power.name:SetText(PowerLabel("player"))
+	SampleBar(p.power.bar, 0.7, Palette:PowerColor("player"))
+	SampleBar(p.mob.bar, 0.65, Palette.c.danger)
+	SampleBar(p.mobPower, 0.5, Palette.c.power)
+
+	local role = self:Role()
+	p.list:SetShown(role ~= "healer")
+	p.heal:SetShown(role == "healer")
+	p.assist:SetShown(role == "damage")
+	p.pill.name:SetFormattedText(L.combat_focus.on_who,
+		role == "tank" and (UnitName("player")) or SAMPLE_PARTY[1].name)
+	SampleBar(p.pill.bar, 1, role == "tank" and mine or Palette:ClassColorOf("WARRIOR") or PET)
+	local you = { name = (UnitName("player")), threat = role == "tank" and 100 or 78, you = true }
+	local rows = {}
+	for i, s in ipairs(SAMPLE_PARTY) do
+		-- With you the tank, theirs is the second warrior's.
+		if i == 1 and role == "tank" then rows[1] = you end
+		if i == 2 and role ~= "tank" then rows[#rows + 1] = you end
+		rows[#rows + 1] = s
+	end
+	for i, r in ipairs(p.rows) do
+		local s = rows[i]
+		local share = (role == "tank" and i == 2) and 71 or s.threat
+		r.threat.name:SetText(s.name)
+		r.threat.value:SetFormattedText("%d%%", share)
+		SampleBar(r.threat.bar, share / 100, s.you and mine or Palette:ClassColorOf(s.class) or PET)
+		Outline(r.threat, s.you and WHITE or nil)
+		r.health:SetShown(not s.you)
+		r.power:SetShown(not s.you)
+		r.debuff:SetShown(s.debuff ~= nil)
+		if not s.you then
+			SampleBar(r.health.bar, s.health, s.health <= LOW and RED or GREEN)
+			SampleBar(r.power, s.full, Palette.c[s.power])
+		end
+	end
+
+	local spells = self:RowCooldowns()
+	local n = math.min(#spells, 8)
+	p.cdTitle:SetShown(n > 0)
+	for i = 1, math.max(n, #p.cds) do
+		local f = p.cds[i] or CooldownIcon(p.art)
+		p.cds[i] = f
+		f:SetShown(i <= n)
+		if i <= n then
+			At(f, p.art, RIGHT_X + 66 + (i - 1) * 31, 171)
+			f.icon:SetTexture(spells[i].icon)
+			f.cd:Hide()
+		end
+	end
+	p.fit = k
+end
+
+function CF:HidePreview(strip)
+	if strip.focus then strip.focus:Hide() end
 end
 
 function CF:Refresh()

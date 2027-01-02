@@ -47,6 +47,7 @@ local SYS_Y, SYS_L, SYS_R = 712, 60, 1140
 local FIELD_STEP = 48
 local PAD_T, PAD_R, PAD_B, PAD_L = 22, 32, 26, 28
 local PREVIEW_H = 130
+local FOCUS_H = 196     -- Combat Focus's, a taller thing
 -- 28 apart: sixteen module pages and five System ones down a 760 window.
 local NAV_TOP, NAV_STEP = 96, 28
 local CARD_W = 220
@@ -77,8 +78,8 @@ OW.PAGES = {
 	{ key = "unitframes", form = "pill", module = "unitframes",
 		groups = { "unitframes", "combatfocus" },
 		title = L.options.map.unitframes.title, desc = L.options.map.unitframes.desc,
-		unlock = A.isCamelot and { "player", "target", "pet", "targettarget", "focus" }
-			or { "player", "target", "pet", "targettarget" }, preview = true },
+		unlock = A.isCamelot and { "player", "target", "pet", "targettarget", "focus", "combatfocus" }
+			or { "player", "target", "pet", "targettarget", "combatfocus" }, preview = true },
 	{ key = "auras", form = "square", module = "auras", groups = { "auras" },
 		title = L.options.map.auras.title, desc = L.options.map.auras.desc },
 	{ key = "actionbars", form = "square", module = "actionbars", groups = { "actionbars" },
@@ -624,6 +625,12 @@ local function BuildNode(parent, n)
 		b.d = C.Diamond(b, n.w)
 		b.d.fill:SetPoint("CENTER", b, "CENTER", 0, 0)
 	end
+	-- OVER THE BODY. The body is a frame of its own, and anything drawn on the
+	-- button itself is under it: its near-solid fill covered every name inside
+	-- a pill or a square, and the strands' cells (Joe, 2027-01-02).
+	b.top = CreateFrame("Frame", nil, b)
+	b.top:SetAllPoints(b)
+	b.top:SetFrameLevel((b.body or b):GetFrameLevel() + 2)
 	if form == "strand" then
 		-- The strand's shape: cells up to 4 px, 1 px apart, as unlock's
 		-- parked outline draws it.
@@ -631,7 +638,7 @@ local function BuildNode(parent, n)
 		b.cells = {}
 		for row = 1, n.rows do
 			for col = 1, n.cols do
-				local t = b:CreateTexture(nil, "OVERLAY")
+				local t = b.top:CreateTexture(nil, "OVERLAY")
 				t:SetTexture(Media.texture.flat)
 				t:SetSize(cell, cell)
 				t:SetPoint("TOPLEFT", b, "TOPLEFT", 4 + (col - 1) * (cell + 1), -4 - (row - 1) * (cell + 1))
@@ -641,7 +648,7 @@ local function BuildNode(parent, n)
 	elseif form == "auras" then
 		b.cells = {}
 		for i = 1, 3 do
-			local t = b:CreateTexture(nil, "OVERLAY")
+			local t = b.top:CreateTexture(nil, "OVERLAY")
 			t:SetTexture(Media.texture.flat)
 			t:SetSize(12, 12)
 			t:SetPoint("LEFT", b, "LEFT", (i - 1) * 15, 0)
@@ -657,7 +664,7 @@ local function BuildNode(parent, n)
 	elseif form == "auras" then just = "LEFT" end
 	local style = (form == "strand" or form == "auras") and "opSub"
 		or (n.big and "opNodeBig" or "opNode")
-	b.label = W.Text(b, style, just)
+	b.label = W.Text(b.top, style, just)
 	if form == "diamond" then
 		if left then
 			b.label:SetPoint("RIGHT", b, "LEFT", -10, 4)
@@ -1185,8 +1192,23 @@ end
 
 local UNIT_PREVIEW = { "player", "target", "lane1", "lane2", "cast" }
 
+--- Is the page on its Combat Focus sub-page? Its strip shows the block.
+function OW:OnFocus()
+	local sub = self.page and self:Subs(self.page)[self.sub or 1]
+	return sub and sub.groupKey == "combatfocus" or false
+end
+
 function OW:PaintPreview()
 	local pv = self.frame.pageFrame.preview
+	local CF = A:GetModule("combatfocus")
+	if CF and self:OnFocus() then
+		for _, k in ipairs(UNIT_PREVIEW) do if pv[k] then pv[k]:Hide() end end
+		if A:GetModule("raidframes") then A:GetModule("raidframes"):HidePreview(pv) end
+		CF:PaintPreview(pv, 14, 28, (pv:GetWidth() or 900) - 28, FOCUS_H - 38)
+		StyleStrip(pv)
+		return
+	end
+	if CF then CF:HidePreview(pv) end
 	-- THE RAID PAGE'S is the raid module's own (raid build phase 6): ten
 	-- cells and the pins, by the settings, in this same strip.
 	local RFm = A:GetModule("raidframes")
@@ -1330,8 +1352,10 @@ function OW:ShowPage(page, i)
 	pv:SetPoint("TOPRIGHT", pg, "TOPRIGHT", -PAD_R, -top)
 	pv:SetShown(page.preview and true or false)
 	if page.preview then
+		local tall = self:OnFocus() and FOCUS_H or PREVIEW_H
+		pv:SetHeight(tall)
 		self:PaintPreview()
-		top = top + PREVIEW_H + 18
+		top = top + tall + 18
 	end
 
 	-- The body.
