@@ -2075,7 +2075,7 @@ function OW:Build()
 			A:SetPropagate(self, true)
 		end
 	end)
-	f:SetScript("OnShow", function(self) self:EnableKeyboard(A:SetPropagate(self, true)) end)
+	f:SetScript("OnShow", function(self) A:SetKeyboard(self, true) end)
 	-- A field still holding the cursor once its window is gone takes every key
 	-- the player presses, movement included.
 	f:SetScript("OnHide", function(self)

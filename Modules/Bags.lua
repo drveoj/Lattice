@@ -1591,11 +1591,10 @@ local function BuildFrame(kind)
 	-- and this handler runs on every keypress the window is open for. See the
 	-- note there.
 	-- Keyboard capture is armed in OnShow, not here, and only once propagation
-	-- is actually established - see A:SetPropagate. A frame that captures but
+	-- is actually established - see A:SetKeyboard. A frame that captures but
 	-- cannot pass keys on eats every one of them, and the call that would fix
-	-- that is refused in combat. Arming it per-open rather than once at build
-	-- means a window first opened mid-fight comes up without capture and picks
-	-- it up the next time, instead of being stuck for the session.
+	-- that is refused in combat. A window first opened mid-fight comes up
+	-- without capture and picks it up when the fight ends.
 	frame:SetScript("OnKeyDown", function(self, key)
 		if key ~= "ESCAPE" then
 			A:SetPropagate(self, true)
@@ -1610,9 +1609,7 @@ local function BuildFrame(kind)
 		end
 		-- And straight back on, rather than waiting for the next key to restore
 		-- it. Clearing the search box leaves the window OPEN with propagation
-		-- held: if a fight started before the player touched another key, the
-		-- restore would be a protected call we are no longer allowed to make and
-		-- the window would eat everything until they closed it.
+		-- held. A fight starting before this runs is A:SetPropagate's to handle.
 		if _G.C_Timer and _G.C_Timer.After then
 			_G.C_Timer.After(0.1, function() A:SetPropagate(self, true) end)
 		else
@@ -1621,7 +1618,7 @@ local function BuildFrame(kind)
 	end)
 
 	frame:SetScript("OnShow", function(self)
-		self:EnableKeyboard(A:SetPropagate(self, true))
+		A:SetKeyboard(self, true)
 		if self.dirty or not self.drawn then Bags:Rebuild(self) end
 		-- THE DRAWER COMES BACK WHERE YOU LEFT IT, and without the slide. An
 		-- animation on open is 300ms of the window still assembling itself in

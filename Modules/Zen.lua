@@ -58,11 +58,10 @@
 	The key watcher
 	---------------
 	The caption promises that a key brings the HUD back, so there has to be
-	something listening. A frame with EnableKeyboard(true) whose OnKeyDown calls
-	SetPropagateKeyboardInput(true) sees every press and swallows none - the same
-	trick the keybind overlay uses, with the same caveat that the client resets
-	propagation for every single keyboard event, so the call belongs at the top of
-	the handler and nowhere else.
+	something listening. A frame with EnableKeyboard(true) and propagation on sees
+	every press and swallows none. Propagation persists once set, and setting it
+	is refused in a fight, so it goes through A:SetPropagate, which calls the
+	client only on a change.
 
 	It is only enabled while zen is actually on screen. A permanently
 	keyboard-enabled frame is a permanent way to lock someone out of their

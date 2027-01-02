@@ -1759,11 +1759,7 @@ local function SyncCatcher()
 	local want = EnterTop() ~= nil
 	if want == catcher.__wantKeys then return end
 	catcher.__wantKeys = want
-	if want then
-		catcher:EnableKeyboard(A:SetPropagate(catcher, true))
-	else
-		catcher:EnableKeyboard(false)
-	end
+	A:SetKeyboard(catcher, want)
 end
 W.SyncEnter = SyncCatcher
 

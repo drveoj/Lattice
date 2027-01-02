@@ -819,7 +819,43 @@ end
 --  means the write was deferred to the end of combat, which matters to a caller
 --  about to enable the keyboard: a frame that captures but cannot propagate eats
 --  every key the player presses.
+--
+--  A frame holding keys when a fight starts could not let them go again, so its
+--  keyboard is switched off at that moment and comes back with propagation
+--  (#48). EnableKeyboard is allowed on our frames in a fight: both clients mark
+--  it as they mark Hide and Show, protected on a protected frame only
+--  (SimpleFrameAPIDocumentation.lua:247 on Forever, :205 on Era), where
+--  SetPropagateKeyboardInput has a mark of its own (HasRestrictions).
 local propagateQueue
+local holding   -- the frames whose propagation is off now
+
+local function WritePropagate(frame, value)
+	frame:SetPropagateKeyboardInput(value)
+	frame.__propagating, frame.__pendingPropagate = value, nil
+	if value then
+		if holding then holding[frame] = nil end
+		-- The only way a waiting keyboard comes back, so it never does before
+		-- keys pass, whatever order the end of a fight runs in.
+		if frame.__keysWaiting then
+			frame.__keysWaiting = nil
+			frame:EnableKeyboard(true)
+		end
+		return
+	end
+	if not holding then
+		holding = {}
+		A:RegisterEvent(A, "PLAYER_REGEN_DISABLED", function()
+			for f in pairs(holding) do
+				if f:IsKeyboardEnabled() then
+					f.__keysWaiting = true
+					f:EnableKeyboard(false)
+				end
+			end
+		end)
+	end
+	holding[frame] = true
+end
+
 function A:SetPropagate(frame, value)
 	if not frame or not frame.SetPropagateKeyboardInput then return false end
 	value = value and true or false
@@ -854,10 +890,7 @@ function A:SetPropagate(frame, value)
 			A:RegisterEvent(A, "PLAYER_REGEN_ENABLED", function()
 				for f in pairs(propagateQueue) do
 					local want = f.__pendingPropagate
-					if want ~= nil then
-						f:SetPropagateKeyboardInput(want)
-						f.__propagating, f.__pendingPropagate = want, nil
-					end
+					if want ~= nil then WritePropagate(f, want) end
 					propagateQueue[f] = nil
 				end
 			end)
@@ -866,22 +899,30 @@ function A:SetPropagate(frame, value)
 		return false
 	end
 
-	frame:SetPropagateKeyboardInput(value)
-	frame.__propagating, frame.__pendingPropagate = value, nil
+	WritePropagate(frame, value)
 	return true
+end
+
+--- Take the keyboard, passing keys on, or give it up. For a frame that uses
+--  A:SetPropagate, in place of EnableKeyboard: asked for in a fight before keys
+--  are known to pass, it waits until they do, and giving it up cancels a wait.
+function A:SetKeyboard(frame, on)
+	frame.__keysWaiting = nil
+	if on and not A:SetPropagate(frame, true) then
+		frame.__keysWaiting = true
+		on = false
+	end
+	frame:EnableKeyboard(on and true or false)
 end
 
 --- Escape runs `onEscape`; every other key goes to the game (#48).
 --
---  The keyboard is on only while propagation is known to be on. So a window
---  first shown in a fight takes no keys until it is next opened, and one still
---  open when a fight starts just after Escape goes deaf rather than hold them.
---  In a fight Escape still runs `onEscape`, but reaches the game as well.
+--  In a fight Escape still runs `onEscape`, but reaches the game as well. A
+--  window first shown in a fight takes no keys until the fight ends.
 --
 --  Call it after the frame's own SetScript("OnShow"), which would replace it.
 function A:TakeEscape(frame, onEscape)
-	local function listen() frame:EnableKeyboard(A:SetPropagate(frame, true)) end
-	frame:HookScript("OnShow", listen)
+	frame:HookScript("OnShow", function(self) A:SetKeyboard(self, true) end)
 	frame:SetScript("OnKeyDown", function(self, key)
 		if key ~= "ESCAPE" then
 			A:SetPropagate(self, true)
@@ -890,7 +931,7 @@ function A:TakeEscape(frame, onEscape)
 		A:SetPropagate(self, false)
 		onEscape(self)
 		-- Put back here rather than on the next key, which may be in a fight.
-		C_Timer.After(0.1, listen)
+		C_Timer.After(0.1, function() A:SetPropagate(self, true) end)
 	end)
 end
 

@@ -1027,6 +1027,25 @@ end
 local frames = {}
 function _G.__frameCount() return #frames end
 
+--- Press `key` as the client would, with `f` the one frame that may take it.
+--  True if the game got the key.
+--
+--  A focused edit box has it first and keeps it: Escape runs its
+--  OnEscapePressed. A frame that is hidden or has no keyboard never sees it.
+--  One that does see it decides, in its handler, whether it goes on.
+function _G.__sendKey(f, key)
+	local box = _G.__focusBox
+	if box and box:HasFocus() and box:IsVisible() then
+		local fn = key == "ESCAPE" and box:GetScript("OnEscapePressed")
+		if fn then fn(box) end
+		return false
+	end
+	if not (f:IsVisible() and f:IsKeyboardEnabled()) then return true end
+	local fn = f:GetScript("OnKeyDown")
+	if fn then fn(f, key) end
+	return f.__propagate == true
+end
+
 --- Protection, modelled properly enough to catch the class of bug that made
 --- losing a target mid-fight throw ADDON BLOCKED.
 ---
@@ -1483,7 +1502,12 @@ function CreateFrame(kind, name, parent, template)
 	function f:EnableMouse(v) self.__mouse = (v ~= false) end
 	function f:IsMouseEnabled() return self.__mouse ~= false end
 	function f:EnableMouseWheel() end
-	function f:EnableKeyboard(v) self.__keyboard = v and true or false end
+	-- Marked as Hide and Show are (SimpleFrameAPIDocumentation.lua:247), so
+	-- refused on the same frames.
+	function f:EnableKeyboard(v)
+		if blocked(self, "EnableKeyboard") then return end
+		self.__keyboard = v and true or false
+	end
 	function f:IsKeyboardEnabled() return self.__keyboard or false end
 	-- Recorded: the client's SetUserPlaced throws on a frame that is neither
 	-- (#30, FloatingChatFrame.lua:1397 on a closed chat window).
@@ -1738,7 +1762,10 @@ function CreateFrame(kind, name, parent, template)
 			return c[1], c[2], c[3], c[4] or 1
 		end
 		function f:SetAutoFocus(v) self.__autoFocus = v and true or false end
-		function f:SetFocus() self.__focus = true end
+		function f:SetFocus()
+			self.__focus = true
+			_G.__focusBox = self   -- for __sendKey
+		end
 		function f:ClearFocus() self.__focus = false end
 		function f:HasFocus() return self.__focus or false end
 		-- RECORDED, not swallowed. An edit box draws its text from its own edge
@@ -30134,7 +30161,7 @@ end
 print("== Escape windows: no blocked call and no trapped key in a fight (#48) ==")
 do
 	local W = A.Widgets
-	local function press(f, key) f:GetScript("OnKeyDown")(f, key) end
+	local press = _G.__sendKey
 	local function openLog() QLog:Show() end
 	local function openAbandon()
 		QLog:Show()
@@ -30167,6 +30194,7 @@ do
 			forget = function()
 				local f = QLog.win
 				f.__propagating, f.__pendingPropagate, f.__propagate = nil, nil, false
+				f.__keysWaiting = nil
 			end },
 		{ name = "abandon confirm",
 			open = openAbandon,
@@ -30176,6 +30204,8 @@ do
 
 	QLog:Hide()
 	_G.__drainTimers(1)
+	-- An earlier check may have left a field with the cursor in it.
+	if _G.__focusBox then _G.__focusBox:ClearFocus() end
 	for _, w in ipairs(windows) do
 		local n = w.name .. ": "
 
@@ -30186,8 +30216,7 @@ do
 			n .. "open, it listens and passes keys on")
 		_G.__inCombat = true
 		_G.__propagateCalls = 0
-		press(f, "Z")
-		check(_G.__propagateCalls == 0 and f.__propagate == true,
+		check(press(f, "Z") and _G.__propagateCalls == 0,
 			n .. "an ordinary key in a fight makes no restricted call and reaches the game")
 		press(f, "ESCAPE")
 		check(not f:IsShown() and _G.__propagateCalls == 0,
@@ -30199,24 +30228,26 @@ do
 
 		-- Opened again afterwards.
 		w.open()
-		press(f, "W")
-		check(f:IsKeyboardEnabled() and f.__propagate == true,
+		check(press(f, "W") and f:IsKeyboardEnabled(),
 			n .. "opened after the fight, other keys pass")
-		press(f, "ESCAPE")
-		check(not f:IsShown() and f.__propagate == false,
+		check(not press(f, "ESCAPE") and not f:IsShown(),
 			n .. "and Escape closes it and is held")
 		_G.__drainTimers(1)
 		check(f.__propagate == true, n .. "then keys are put back to passing")
 
-		-- A fight that starts before the put-back.
+		-- Opened again in a fight that starts before the put-back.
 		w.open()
 		press(f, "ESCAPE")
 		_G.__inCombat = true
+		w.open()
+		check(f:IsShown() and press(f, "W"),
+			n .. "opened again in a fight starting right after Escape, it holds no key")
 		_G.__drainTimers(1)
-		check(not f:IsKeyboardEnabled(),
-			n .. "a fight starting right after Escape leaves it deaf, not holding every key")
+		check(press(f, "W"), n .. "nor once the put-back has run")
 		_G.__inCombat = false
-		check(f.__propagate == true, n .. "and it passes keys once the fight ends")
+		check(press(f, "W") and not press(f, "ESCAPE") and not f:IsShown(),
+			n .. "and when the fight ends it passes keys and answers Escape")
+		_G.__drainTimers(1)
 
 		-- First shown in a fight.
 		w.forget()
@@ -30226,18 +30257,16 @@ do
 		f = w.frame()
 		check(f:IsShown() and not f:IsKeyboardEnabled() and _G.__propagateCalls == 0,
 			n .. "first shown in a fight, it does not capture the keyboard")
-		f:Hide()
 		_G.__inCombat = false
-		w.open()
-		check(f:IsKeyboardEnabled() and f.__propagate == true,
-			n .. "and it listens the next time it opens")
-		press(f, "ESCAPE")
-		check(not f:IsShown(), n .. "where Escape closes it")
+		check(f:IsKeyboardEnabled() and press(f, "W"),
+			n .. "and it listens once the fight ends")
+		check(not press(f, "ESCAPE") and not f:IsShown(), n .. "where Escape closes it")
 		_G.__drainTimers(1)
 		QLog:Hide()
 	end
 
-	-- The quest log stays open when Escape only leaves the search.
+	-- The quest log stays open when Escape only leaves the search, which is the
+	-- edit box's own doing: the window never sees that key.
 	local win = QLog.win
 	local box = win.head.search.box
 	for _, fight in ipairs({ false, true }) do
@@ -30245,19 +30274,128 @@ do
 		QLog:Show()
 		_G.__inCombat = fight
 		box:SetFocus()
-		press(win, "ESCAPE")
-		check(win:IsShown() and not box:HasFocus(),
-			"quest log: Escape leaves the search first, " .. when)
-		_G.__drainTimers(1)
-		_G.__inCombat = false
-		check(win:IsShown() and win:IsKeyboardEnabled() and win.__propagate == true,
+		box:SetText("barrens")
+		check(not press(win, "ESCAPE") and win:IsShown() and not box:HasFocus()
+			and box:GetText() == "",
+			"quest log: Escape clears and leaves the search first, " .. when)
+		check(win:IsKeyboardEnabled() and press(win, "W"),
 			"quest log: and the open window still passes keys, " .. when)
-		_G.__inCombat = fight
 		press(win, "ESCAPE")
-		check(not win:IsShown(), "quest log: a second Escape closes it, " .. when)
+		check(not win:IsShown(), "quest log: the next Escape closes it, " .. when)
 		_G.__drainTimers(1)
 		_G.__inCombat = false
 	end
+end
+
+print("== a key held just before a fight does not hold the next ones (#48) ==")
+do
+	local W, OW = A.Widgets, A.OptionsWindow
+	local press = _G.__sendKey
+
+	-- Each is left open by its own key. `state` changes when it acts on one.
+	local acted = 0
+	local function act() acted = acted + 1 end
+	local function count() return acted end
+	local plain = CreateFrame("Frame", nil, UIParent)
+	plain:Hide()
+	A:TakeEscape(plain, act)
+	local host = CreateFrame("Frame", nil, UIParent)
+	host:Hide()
+	local primary = W.Command(host, { label = "Yes", variant = "primary", enter = true,
+		onClick = act })
+	local catcher = _G[ADDON .. "EnterCatcher"]
+	local closeFrom = Bg.CloseFrom
+
+	local takers = {
+		{ name = "a TakeEscape frame", key = "ESCAPE", state = count,
+			open = function() plain:Show() return plain end,
+			close = function() plain:Hide() end },
+		-- Escape closes the bags, so the close is stood in for to leave them open.
+		{ name = "the bag window", key = "ESCAPE", state = count,
+			open = function()
+				Bg.CloseFrom = act
+				Bg:Show()
+				return Bg.frames.bags
+			end,
+			close = function() Bg.CloseFrom = closeFrom Bg:Hide() end },
+		-- Escape on a page goes back to the map.
+		{ name = "the options window", key = "ESCAPE",
+			state = function() return OW.mode .. tostring(OW.closing) end,
+			open = function() OW:Open("general") OW:Finish() return OW.frame end,
+			close = function() A.Options:Close() OW:Finish() end },
+		{ name = "the Enter catcher", key = "ENTER", state = count,
+			open = function()
+				host:Show()
+				-- Asked for afresh, whatever earlier checks left on screen.
+				catcher.__wantKeys = nil
+				primary:GetScript("OnShow")(primary)
+				return catcher
+			end,
+			close = function() host:Hide() W.SyncEnter() end },
+	}
+
+	A.Options:Close()
+	OW:Finish()
+	Bg:Hide()
+	_G.__drainTimers(1)
+	for _, t in ipairs(takers) do
+		local n = t.name .. ": "
+		local function hold()
+			local f = t.open()
+			local was = t.state()
+			local reached = press(f, t.key)
+			check(not reached and t.state() ~= was and f:IsVisible()
+				and f.__propagate == false, n .. "its key is acted on and held, and it stays open")
+			return f
+		end
+
+		local f = hold()
+		check(press(f, "W"), n .. "the next key reaches the game before the put-back")
+		_G.__drainTimers(1)
+		t.close()
+
+		-- The put-back runs in the fight, or after a fight shorter than it.
+		for _, short in ipairs({ false, true }) do
+			local when = short and " (a fight over before the put-back)" or ""
+			f = hold()
+			_G.__inCombat = true
+			_G.__propagateCalls = 0
+			check(press(f, "W"), n .. "with a fight starting in between, it still does" .. when)
+			if not short then _G.__drainTimers(1) end
+			check(press(f, "W") and _G.__propagateCalls == 0,
+				n .. "and goes on doing so, with no restricted call" .. when)
+			_G.__inCombat = false
+			check(press(f, "W"), n .. "and as the fight ends" .. when)
+			if short then _G.__drainTimers(1) end
+			check(f:IsKeyboardEnabled() and press(f, "W"),
+				n .. "after the fight it listens and passes other keys" .. when)
+			local was = t.state()
+			check(not press(f, t.key) and t.state() ~= was,
+				n .. "and answers its own key again" .. when)
+			_G.__drainTimers(1)
+			t.close()
+		end
+	end
+	for i = #W.enterStack, 1, -1 do
+		if W.enterStack[i] == primary then table.remove(W.enterStack, i) end
+	end
+
+	-- The owner's word stands: given up in the fight, it does not come back.
+	local f = CreateFrame("Frame", nil, UIParent)
+	for _, again in ipairs({ false, true }) do
+		A:SetKeyboard(f, true)
+		A:SetPropagate(f, false)
+		_G.__inCombat = true
+		check(not f:IsKeyboardEnabled(), "a frame holding keys is silenced as the fight starts")
+		A:SetPropagate(f, true)
+		A:SetKeyboard(f, false)
+		if again then A:SetKeyboard(f, true) end
+		_G.__inCombat = false
+		check(f.__propagate == true and f:IsKeyboardEnabled() == again,
+			again and "given up and asked for again in the fight, its keyboard comes back"
+				or "given up in the fight, its keyboard stays off when keys pass again")
+	end
+	f:Hide()
 end
 
 print("== the keyboard guard: the latest request wins (#48) ==")

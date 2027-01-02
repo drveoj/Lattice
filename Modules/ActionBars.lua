@@ -1486,10 +1486,11 @@ end
 
 --- Stop a keypress here rather than letting it reach the binding system too.
 --
---  Has to be called from inside the handler that is dealing with the press: the
---  client resets propagation for every keyboard event, so a single call on
---  OnEnter covers exactly nothing. Protected in a fight, and bind mode
---  closes when one starts.
+--  Called from inside the handler that is dealing with the press, as the answer
+--  depends on the key and on what is under the cursor. The value persists until
+--  it is next set: Blizzard's own template for addons sets it once, in XML
+--  (Blizzard_FrameXML/SecureTemplatesBase.xml:16). Protected in a fight, and
+--  bind mode closes when one starts.
 local function Swallow(frame, propagate)
 	if not frame.SetPropagateKeyboardInput or InCombatLockdown() then return end
 	frame:SetPropagateKeyboardInput(propagate and true or false)
@@ -1572,9 +1573,9 @@ end
 --  under the cursor at that moment, or to nothing: away from a button it
 --  goes on to the game, and Escape there leaves bind mode.
 --
---  Swallowed inside the handler: the client resets propagation for every
---  keyboard event, so a press set to stop once would still reach the
---  binding system next time - binding ctrl-1 also cast what ctrl-1 did.
+--  Swallowed or passed on inside the handler, press by press: one that binds
+--  must not reach the binding system too - binding ctrl-1 also cast what
+--  ctrl-1 did - and the next one may be meant for the game.
 local function Catcher()
 	if AB.bindCatcher then return AB.bindCatcher end
 	local f = CreateFrame("Frame", nil, UIParent)
