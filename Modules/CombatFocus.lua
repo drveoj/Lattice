@@ -378,7 +378,9 @@ local function Dress(button, g, size)
 	local top = CreateFrame("Frame", nil, button)
 	top:SetAllPoints(button)
 	local timer = W.Text(top, "unitName", "CENTER", nil, math.max(8, math.floor(size * 0.5)))
-	timer:SetPoint("BOTTOM", button, "BOTTOM", 0, 0)
+	-- In the middle on a cooldown, as the client's own count is beside it.
+	local spot = g.middle and "CENTER" or "BOTTOM"
+	timer:SetPoint(spot, button, spot, 0, 0)
 	timer:SetTextColor(1, 1, 1)
 	if g.gold then timer:SetTextColor(GOLD[1], GOLD[2], GOLD[3]) end
 	local stack = W.Text(top, "unitName", "RIGHT", nil, math.max(8, math.floor(size * 0.4)))
@@ -1385,6 +1387,19 @@ local function CooldownIcon(parent)
 	if cd.SetDrawEdge then cd:SetDrawEdge(false) end
 	if cd.SetDrawBling then cd:SetDrawBling(false) end
 	if cd.SetHideCountdownNumbers then cd:SetHideCountdownNumbers(false) end
+	-- The client's count in our type, the size of the seal's beside it, and its
+	-- shade in the icon's shape: both were the game's own (Joe, 2027-01-02).
+	if cd.SetSwipeTexture then
+		cd:SetSwipeTexture(Media.texture.slotMask)
+		cd:SetSwipeColor(0.02, 0.01, 0.06, 0.72)
+	end
+	local count = cd.GetCountdownFontString and cd:GetCountdownFontString()
+	if count then
+		Media:SetFont(count, "unitName", math.floor(CD * 0.5))
+		count:SetTextColor(1, 1, 1)
+		count:ClearAllPoints()
+		count:SetPoint("CENTER", cd, "CENTER", 0, 0)
+	end
 	f.cd = cd
 	return f
 end
@@ -1400,7 +1415,7 @@ local function ShowLinked(f, linked)
 		return
 	end
 	local r = AuraRow(f, { unit = "player", groups = {
-		{ key = "live", filter = "HELPFUL|PLAYER", size = CD, max = 1,
+		{ key = "live", filter = "HELPFUL|PLAYER", size = CD, max = 1, middle = true,
 		  candidates = { includeSpellIDs = linked } } } })
 	if not r.container then return end
 	r.host:SetFrameLevel(f.cd:GetFrameLevel() + 2)

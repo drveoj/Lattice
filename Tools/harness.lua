@@ -43015,6 +43015,27 @@ section("combat focus: one block in place of the frames, and the frames back", f
 			and live.container.__groups.live.max == 1
 			and live.host:GetFrameLevel() > CF.cooldowns[1].cd:GetFrameLevel(),
 			"Seals shows the seal you are running, over its own picture (" .. wants() .. ")")
+		-- ONE KIND OF NUMBER along the row: the seal's is ours, the rest are the
+		-- client's, and they were in the game's font (Joe, 2027-01-02).
+		do
+			local theirs = CF.cooldowns[2].cd:GetCountdownFontString()
+			local ours
+			local function find(o)
+				for _, x in ipairs(o.__regions or {}) do
+					if x.GetFont and x:GetPoint(1) == "CENTER" then ours = ours or x end
+				end
+				for _, x in ipairs(o.__children or {}) do find(x) end
+			end
+			find(live.container.__groups.live.buttons[1])
+			local f1, s1 = theirs:GetFont()
+			local f2, s2
+			if ours then f2, s2 = ours:GetFont() end
+			check(ours and f1 == f2 and s1 == s2 and theirs:GetPoint(1) == "CENTER",
+				"the seal's number and the cooldowns' are one font, one size, both in the middle ("
+				.. tostring(s1) .. ", " .. tostring(s2) .. ")")
+			check(CF.cooldowns[2].cd.__swipe == A.Media.texture.slotMask,
+				"and the shade keeps the icon's round corners")
+		end
 		all[1].linkedSpellIDs = {}
 		CF:Layout()
 		check(wants() == "", "and a slot given to another spell lets go of it")
