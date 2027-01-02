@@ -180,6 +180,21 @@ Config.defaults = {
 		},
 
 		modules = {
+			-- COMBAT FOCUS (3.0): you, your target, threat, the party and your
+			-- cooldowns in one block, in place of the unit and party frames.
+			combatfocus = {
+				enabled = true,
+				-- off | always | party. Off keeps the frames Lattice has always
+				-- had; "party" swaps the block in while you are in a group.
+				show    = "off",
+				-- auto | tank | damage | healer.
+				role    = "auto",
+				scale   = 1,
+				-- Spell name -> false for a cooldown left off the row. Anything
+				-- of ten seconds or more is on it until then.
+				cooldowns = {},
+			},
+
 			-- The party: four capsules in fixed slots, dragged as one.
 			partyframes = {
 				enabled     = true,

@@ -120,6 +120,8 @@ local function KnownSpells()
 	return out
 end
 
+A.KnownSpells = KnownSpells
+
 local AUTO_ATTACK = 6603
 
 --- Your ranged spells by who they go on, one per name and range, so the ranks

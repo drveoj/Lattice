@@ -371,7 +371,9 @@ end
 --    growth  = { horizontal, vertical } as AnchorUtil.FlowDirection;
 --    lineSize = the maximum line length (nil: unlimited);
 --    alpha   = the container's own alpha;
---    groups  = { { key, filter, maxFrameCount, layout, init = fn(button) } };
+--    groups  = { { key, filter, maxFrameCount, layout, init = fn(button),
+--              size = its own side, candidates = the client's candidate
+--              filters, sort / sortDirection = AuraContainerSortMethod } };
 --    unit    = the token, bound LAST: binding is what registers UNIT_AURA, for
 --              the groups there are.
 --  }
@@ -400,8 +402,11 @@ function W.CreateAuraContainer(parent, spec)
 		c:AddAuraGroup(g.key, g.filter, {
 			maxFrameCount = g.maxFrameCount,
 			layout = g.layout,
+			candidateFilters = g.candidates,
+			sortMethod = g.sort,
+			sortDirection = g.sortDirection,
 			initializeFrame = function(button)
-				button:SetSize(size, size)
+				button:SetSize(g.size or size, g.size or size)
 				if init then init(button) end
 			end,
 		})

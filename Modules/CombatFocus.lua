@@ -1,0 +1,1792 @@
+--[[--------------------------------------------------------------------------
+	Lattice :: Combat Focus (3.0)
+
+	EVERYTHING A FIGHT ASKS OF YOU, IN ONE PLACE. The mob, your character,
+	threat or the party, who you are assisting and your cooldowns, in one block
+	680 by 203 at 1080p - in place of the player, target, pet, focus and party
+	capsules, the aura trays, the resource tray and the spine.
+
+	IT STANDS IN FOR THEM, IT DOES NOT REPLACE THEM (Joe, 2027-01-02: "Leave
+	the old concept there"). `show` says when: off, always, or while you are in
+	a party. The modules it covers for are HELD (A:HoldModule) - their own
+	settings are never written - and come back the moment the block goes.
+
+	Three layouts, chosen out of combat:
+	  list    tank and damage: threat bars by name, sorted, with each person's
+	          health, power and debuffs on the same row
+	  boxes   healer: the party in fixed boxes, the tank's the biggest
+	  solo    the left half and the cooldowns
+
+	WHAT MAY MOVE IN A FIGHT. The core frame carries secure click buttons, so
+	it and they are placed only out of combat. The threat rows carry none:
+	their click buttons are shown only out of combat (a state driver's job),
+	when the rows stand in their fixed order, so a sorted row never targets
+	somebody else.
+
+	WHAT IS SECRET ON WOW FOREVER IS DRAWN AND NEVER READ: health, power, casts
+	and auras go straight to the widget. Threat is asked about "target" alone,
+	the one unit the client answers for. Where threat itself is secret the bars
+	still fill; only the sort and the warnings stop.
+----------------------------------------------------------------------------]]
+
+local ADDON, A = ...
+
+local CF = A:NewModule("combatfocus")
+local L = A.L
+local W, Palette, Media, Glass = A.Widgets, A.Palette, A.Media, A.Glass
+
+local function cfg() return A.Config:Module("combatfocus") end
+
+local BY = "combatfocus"
+-- Everything this does the job of while it is up.
+local STANDS_IN_FOR = { "unitframes", "partyframes", "resources", "auras" }
+
+-- The design's own numbers (v14), in pixels at 1080p.
+local FULL_W, FULL_H = 680, 203
+local REST_H   = 115           -- nothing targeted: the mob's part is gone
+local LEFT_X, LEFT_W   = 12, 320
+local RIGHT_X, RIGHT_W = 352, 316
+local RULE_X   = 341
+local SHORT    = 60            -- a buff this long or less is a big one
+local COOLDOWN_MIN = 10        -- seconds: what counts as a cooldown worth a slot
+local LOW      = 0.35          -- a healer's box turns red under this
+
+local RED    = { 1.00, 0.29, 0.23, 1 }
+local ORANGE = { 1.00, 0.57, 0.12, 1 }
+local WHITE  = { 1, 1, 1, 1 }
+local GOLD   = { 1.00, 0.82, 0.28, 1 }
+local CYAN   = { 0.50, 0.91, 1.00, 1 }
+local PURPLE = { 0.64, 0.42, 1.00, 1 }
+local GREEN  = { 0.34, 0.72, 0.48, 1 }
+local CAST   = { 0.77, 0.37, 0.55, 1 }
+local SWING  = { 0.56, 0.49, 0.77, 1 }
+local LOCKED = { 0.48, 0.47, 0.52, 1 }
+local PET    = { 0.72, 0.54, 0.36, 1 }
+local CLEAR  = { 0, 0, 0, 0 }
+local HEALTH_STOPS = { { 0, RED }, { LOW, GREEN } }
+
+local PARTY = { "party1", "party2", "party3", "party4" }
+-- Every unit a threat row can be for, in the order the rows rest in.
+local ROWS = { "player", "pet", "party1", "party2", "party3", "party4" }
+
+-- ---------------------------------------------------------------------------
+-- small drawing
+-- ---------------------------------------------------------------------------
+
+--- Place by the design's own coordinates: from the parent's top left, down.
+local function At(f, parent, x, y, w, h)
+	f:ClearAllPoints()
+	f:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
+	if w then f:SetSize(w, h) end
+	return f
+end
+
+--- A bar with its name on it, on a track of its own, and an outline behind
+--  that lights when it has something to say. `square` for a box: the rounding
+--  is a bar's, and stretched over something tall it is a lozenge.
+local function NamedBar(parent, w, h, size, square)
+	local f = CreateFrame("Frame", nil, parent)
+	f:SetSize(w, h)
+	local function plate(layer, out, c)
+		local t = f:CreateTexture(nil, "BACKGROUND", nil, layer)
+		t:SetTexture(Media.texture.flat)
+		t:SetPoint("TOPLEFT", f, "TOPLEFT", -out, out)
+		t:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", out, -out)
+		t:SetVertexColor(c[1], c[2], c[3], c[4])
+		if not square then W.AddMask(t, f, Media.texture.barMask, t) end
+		return t
+	end
+	f.outline = plate(-3, 2, WHITE)
+	f.outline:Hide()
+	f.track = plate(-2, 0, { 0.13, 0.12, 0.15, 1 })
+	local bar = W.CreateBar(f, { height = h, smooth = false, rounded = not square })
+	bar:SetAllPoints(f)
+	bar:SetValue(0)
+	f.bar = bar
+	-- Above the bar, which is a frame of its own and would draw over it.
+	local top = CreateFrame("Frame", nil, f)
+	top:SetAllPoints(f)
+	top:SetFrameLevel(bar:GetFrameLevel() + 3)
+	f.top = top
+	if size then
+		f.name = W.Text(top, "unitName", "LEFT", nil, size)
+		f.name:SetPoint("LEFT", top, "LEFT", 7, 0)
+		f.name:SetWordWrap(false)
+		f.value = W.Text(top, "unitName", "RIGHT", nil, size)
+		f.value:SetPoint("RIGHT", top, "RIGHT", -6, 0)
+		f.name:SetTextColor(1, 1, 1)
+		f.value:SetTextColor(1, 1, 1)
+	end
+	return f
+end
+
+local function Outline(f, c)
+	if f.lit == c then return end
+	f.lit = c
+	f.outline:SetShown(c ~= nil)
+	if c then f.outline:SetVertexColor(c[1], c[2], c[3], 1) end
+end
+
+--- A word on a coloured chip: STEAL, AGGRO, DISPEL.
+local function Chip(parent, text, c, ink)
+	local f = CreateFrame("Frame", nil, parent)
+	local fs = W.Text(f, "unitName", "CENTER", nil, 9)
+	fs:SetPoint("CENTER", f, "CENTER", 0, 0)
+	fs:SetText(text)
+	fs:SetTextColor(ink, ink, ink)
+	local bg = f:CreateTexture(nil, "BACKGROUND")
+	bg:SetTexture(Media.texture.flat)
+	bg:SetAllPoints(f)
+	bg:SetVertexColor(c[1], c[2], c[3], 1)
+	f:SetSize(#text * 7 + 4, 13)
+	f.text = fs
+	return f
+end
+
+local function Title(parent, text)
+	local fs = W.Text(parent, "unitSub", "LEFT")
+	W.Color(fs, Palette.c.textDim)
+	fs:SetText(text)
+	return fs
+end
+
+-- ---------------------------------------------------------------------------
+-- who somebody is
+-- ---------------------------------------------------------------------------
+
+local classOf = {}
+
+--- A player's class colour, whatever the client will say. In an instance the
+--  class is secret: the last plain answer for that unit is used, and failing
+--  one, the client's own lookup, whose colour may be drawn and not read.
+local function ClassColour(unit)
+	local c = Palette:ClassColor(unit)
+	if c then
+		classOf[unit] = c
+		return c
+	end
+	local _, class = UnitClass(unit)
+	if A.IsSecret(class) then
+		if classOf[unit] then return classOf[unit] end
+		if C_ClassColor and C_ClassColor.GetClassColor then
+			local col = C_ClassColor.GetClassColor(class)
+			if col and col.GetRGB then
+				local r, g, b = col:GetRGB()
+				return { r, g, b, 1 }
+			end
+		end
+	end
+	return PET
+end
+
+local function Dead(unit)
+	local d = UnitIsDeadOrGhost(unit)
+	return not A.IsSecret(d) and d and true or false
+end
+
+local function Offline(unit)
+	if not UnitIsConnected or unit == "pet" then return false end
+	local on = UnitIsConnected(unit)
+	return not A.IsSecret(on) and not on
+end
+
+--- Health or power onto a bar: written, never read.
+local function Fill(bar, cur, max)
+	if type(max) == "nil" or type(cur) == "nil" then return end
+	if not A.IsSecret(max) and max <= 0 then cur, max = 0, 1 end
+	bar:SetMinMaxValues(0, max)
+	bar:SetValue(cur)
+end
+
+local function FillHealth(bar, unit)
+	if Dead(unit) then return Fill(bar, 0, 1) end
+	Fill(bar, UnitHealth(unit), UnitHealthMax(unit))
+end
+
+--- Shown only where there is a pool at all. A secret maximum is one.
+local function FillPower(bar, unit)
+	local max = UnitPowerMax(unit)
+	local has = A.IsSecret(max) or (max or 0) > 0
+	bar:SetShown(has)
+	if not has then return end
+	Fill(bar, Dead(unit) and 0 or UnitPower(unit), max)
+	bar:SetColors(Palette:PowerColor(unit))
+end
+
+local function Grouped()
+	return (IsInGroup and IsInGroup()) and true or false
+end
+
+local function InRaid()
+	return (IsInRaid and IsInRaid()) and true or false
+end
+
+--- Points in each talent tab, on a client that has tabs. The two orders the
+--  client has used differ in where the name sits.
+local function TalentPoints(tab)
+	if not GetTalentTabInfo then return 0 end
+	local a, _, c, _, e = GetTalentTabInfo(tab)
+	local n = type(a) == "number" and e or c
+	if A.IsSecret(n) then return 0 end
+	return tonumber(n) or 0
+end
+
+local HEALING_TABS = {
+	PRIEST = { true, true }, PALADIN = { true },
+	DRUID = { [3] = true }, SHAMAN = { [3] = true },
+}
+
+--- tank, healer or damage. The setting wins, then the role the group gave,
+--  then a stance, then where the talents are.
+function CF:Role()
+	local want = cfg().role
+	if want == "tank" or want == "damage" or want == "healer" then return want end
+	local role = UnitGroupRolesAssigned and UnitGroupRolesAssigned("player")
+	if A.IsSecret(role) then role = nil end
+	if role == "HEALER" then return "healer" end
+	if role == "TANK" then return "tank" end
+	local TH = A:GetModule("threat")
+	-- The stance and not RoleOf: whoever has held one fight is not a tank by
+	-- trade, and the layout must not turn on it.
+	if TH and TH:WearsTankAura("player") then return "tank" end
+	local _, class = UnitClass("player")
+	local heals = HEALING_TABS[class]
+	if heals and role ~= "DAMAGER" then
+		local best, most = nil, 0
+		for tab = 1, 3 do
+			local n = TalentPoints(tab)
+			if n > most then best, most = tab, n end
+		end
+		if best and heals[best] then return "healer" end
+	end
+	return "damage"
+end
+
+--- Who the group's tank is. In a fight, a clear answer is kept for the
+--  layout, which is only ever drawn after one.
+function CF:Tank()
+	local TH = A:GetModule("threat")
+	if not TH then return nil end
+	if not Grouped() then return UnitExists("pet") and "pet" or nil end
+	for _, unit in ipairs(ROWS) do
+		if unit ~= "pet" and UnitExists(unit) then
+			if unit == "player" then
+				if self.role == "tank" then return unit end
+			elseif TH:RoleOf(unit) == "tank" then
+				self.lastTank = unit
+				return unit
+			end
+		end
+	end
+	local was = self.lastTank
+	return was and UnitExists(was) and was or nil
+end
+
+-- ---------------------------------------------------------------------------
+-- rows of auras
+--
+-- One description, two clients. On Forever the client fills and sorts them
+-- and our only say is the group's filters and how a button looks when it is
+-- made. On Era they are plain reads, put through the same groups.
+-- ---------------------------------------------------------------------------
+
+local words
+--- The countdown, nothing from a minute up, and a stack from two.
+local function Words()
+	if words then return words end
+	words = {}
+	if C_StringUtil and C_StringUtil.CreateNumericRuleFormatter then
+		local R = Enum.NumericRuleFormatRounding
+		local function rules(p)
+			local f = C_StringUtil.CreateNumericRuleFormatter()
+			f:SetBreakpoints(p)
+			return f
+		end
+		local timer = rules({
+			{ threshold = 0, format = "%d", step = 1, rounding = R and R.Up },
+			{ threshold = SHORT + 0.001, format = "" },
+		})
+		words.stack = { formatter = rules({
+			{ threshold = 0, format = "" },
+			{ threshold = 2, format = "%d", step = 1, rounding = R and R.Down },
+		}) }
+		if C_DurationUtil and C_DurationUtil.CreateDurationTextBinding then
+			local b = C_DurationUtil.CreateDurationTextBinding()
+			b:SetFormatter(timer)
+			b:SetZeroDurationText("")
+			b:SetExpiredText("")
+			words.timer = { binding = b }
+		else
+			words.timer = { textFormatter = timer }
+		end
+	end
+	return words
+end
+
+local function DebuffColour(kind)
+	local t = _G.DebuffTypeColor
+	local c = t and (t[kind or "none"] or t.none)
+	if c then return c.r, c.g, c.b end
+	return RED[1], RED[2], RED[3]
+end
+
+--- The picture, its edge and its two numbers, on a button of `size`.
+local function Dress(button, g, size)
+	local edge = button:CreateTexture(nil, "BACKGROUND")
+	edge:SetTexture(Media.texture.slotMask)
+	edge:SetAllPoints(button)
+	local c = g.edge or { 0, 0, 0, 0.6 }
+	edge:SetVertexColor(c[1], c[2], c[3], c[4] or 1)
+	local in_ = (g.edge or g.typed) and 2 or 1
+	local icon = button:CreateTexture(nil, "ARTWORK")
+	icon:SetPoint("TOPLEFT", button, "TOPLEFT", in_, -in_)
+	icon:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -in_, in_)
+	icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	W.AddMask(icon, button, Media.texture.slotMask, icon)
+	local top = CreateFrame("Frame", nil, button)
+	top:SetAllPoints(button)
+	local timer = W.Text(top, "unitName", "CENTER", nil, math.floor(size * 0.5))
+	timer:SetPoint("BOTTOM", button, "BOTTOM", 0, 0)
+	timer:SetTextColor(1, 1, 1)
+	if g.gold then timer:SetTextColor(GOLD[1], GOLD[2], GOLD[3]) end
+	local stack = W.Text(top, "unitName", "RIGHT", nil, math.max(8, math.floor(size * 0.4)))
+	stack:SetPoint("TOPRIGHT", button, "TOPRIGHT", 0, 0)
+	stack:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+	if g.bare then
+		icon:SetAlpha(0) edge:SetAlpha(0) timer:SetAlpha(0) stack:SetAlpha(0)
+	end
+	if g.chip then
+		local chip = Chip(top, g.chip.text, g.chip.colour, g.chip.ink or 1)
+		if g.chip.on then
+			chip:SetPoint("TOPRIGHT", g.chip.on, "TOPRIGHT", -4, -(g.chip.y or 4))
+			-- The whole box is outlined with it: four edges, so the button
+			-- coming and going is all it takes to light the box.
+			local on = g.chip.on
+			for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", 0, 2 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 2 },
+				{ "TOPLEFT", "BOTTOMLEFT", 2, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 2, 0 } }) do
+				local t = top:CreateTexture(nil, "OVERLAY")
+				t:SetTexture(Media.texture.flat)
+				t:SetVertexColor(g.chip.colour[1], g.chip.colour[2], g.chip.colour[3], 1)
+				t:SetPoint(e[1], on, e[1])
+				t:SetPoint(e[2], on, e[2])
+				if e[3] > 0 then t:SetWidth(e[3]) else t:SetHeight(e[4]) end
+			end
+		else
+			chip:SetPoint("LEFT", button, "RIGHT", 3, 0)
+		end
+	end
+	return icon, timer, stack, edge
+end
+
+local function Initializer(g, cancel)
+	return function(button)
+		local ok, err = xpcall(function()
+			local icon, timer, stack, edge = Dress(button, g, g.size)
+			button:SetIcon(icon)
+			local say = Words()
+			button:SetDurationText(timer, say.timer or {})
+			button:SetApplicationCount(stack, say.stack or {})
+			if g.typed and button.AddDispelTypeTexture then
+				local S = Enum.CustomAuraButtonDispelTypeTextureStyle
+				button:AddDispelTypeTexture(edge, { showWithoutDispelType = true,
+					style = S and S.PreserveAsset or 3 })
+			end
+			if cancel then
+				button:SetCancelAuraButtons("RightButtonUp")
+			else
+				button:SetMouseClickEnabled(false)
+			end
+			button:SetTooltipAnchorPoint("ANCHOR_TOP")
+		end, A.Trace)
+		if not ok then CF.initError = A:Caught("combat focus aura", err) end
+	end
+end
+
+--- Read one unit's auras the plain way, Era's, into `out`.
+local function ReadAuras(unit, base, out)
+	local get = A:GetModule("auras").GetAura
+	local n = 0
+	for i = 1, 40 do
+		local name, icon, count, kind, dur, exp, mine = get(unit, i, base)
+		if not name then break end
+		n = n + 1
+		local a = out[n] or {}
+		out[n] = a
+		a.index, a.icon, a.count, a.kind, a.dur, a.exp, a.mine =
+			i, icon, count or 0, kind, dur or 0, exp or 0, mine and true or false
+		a.used, a.yours = nil, nil
+	end
+	for i = n + 1, #out do out[i] = nil end
+	-- Whose dispel it is, by asking the client for the ones that are yours.
+	if base == "HARMFUL" and n > 0 then
+		for i = 1, 40 do
+			local name, icon = get(unit, i, "HARMFUL|RAID")
+			if not name then break end
+			for _, a in ipairs(out) do
+				if a.icon == icon then a.yours = true end
+			end
+		end
+	end
+	return out
+end
+
+local function EndsFirst(a, b)
+	local x = a.exp > 0 and a.exp or math.huge
+	local y = b.exp > 0 and b.exp or math.huge
+	if x ~= y then return x < y end
+	return a.index < b.index
+end
+
+local WRAP = 40         -- between lines, so a wrapped one is out of sight
+
+local Row = {}
+Row.__index = Row
+
+--- How many icons of the first group's size fit, and no more: the client has
+--  a cap per group and none across them. Past the line's end an icon wraps to
+--  a second line, which the host cuts off. Out of combat only.
+function Row:Clip(n)
+	local size, gap = self.spec.groups[1].size, self.spec.gap or 3
+	local w = math.max(1, n * (size + gap) - gap)
+	self.fits = n
+	self.host:SetClipsChildren(true)
+	self.host:SetSize(w, size + 1)
+	if self.container then self.container:SetFlowLayoutMaximumLineSize(w) end
+	return self
+end
+
+--- spec: { unit, right = grows leftward from the right edge, cancel, gap,
+--          groups = { { key, filter, size, max, edge, typed, gold, chip,
+--                       candidates, sort, test = fn(aura) for Era, room } } }
+local function AuraRow(parent, spec)
+	local r = setmetatable({ spec = spec, unit = spec.unit, parent = parent }, Row)
+	local host = CreateFrame("Frame", nil, parent)
+	host:SetSize(1, 1)
+	r.host = host
+	local corner = spec.right and "BOTTOMRIGHT" or "BOTTOMLEFT"
+	local gap = spec.gap or 3
+	if W.AuraContainersAvailable() then
+		local FD = AnchorUtil.FlowDirection
+		local groups = {}
+		for i, g in ipairs(spec.groups) do
+			groups[i] = { key = g.key, filter = g.filter, maxFrameCount = g.max,
+				size = g.size, candidates = g.candidates, sort = g.sort,
+				init = Initializer(g, spec.cancel),
+				layout = { elementSpacing = gap, groupSpacing = i > 1 and gap or 0,
+					lineSpacing = WRAP, groupLineSpacing = WRAP,
+					elementWidth = g.room and (g.size + g.room) or nil, layoutIndex = i } }
+		end
+		r.container, r.failed = W.CreateAuraContainer(host, {
+			size = spec.groups[1].size,
+			point = { corner, host, corner, 0, 0 },
+			anchor = corner,
+			growth = { spec.right and FD.Left or FD.Right, FD.Up },
+			groups = groups,
+			unit = spec.unit,
+		})
+	else
+		r.icons, r.read = {}, {}
+	end
+	CF.auraRows[#CF.auraRows + 1] = r
+	return r
+end
+
+function Row:Place(x, y)
+	self.host:ClearAllPoints()
+	self.host:SetPoint(self.spec.right and "BOTTOMRIGHT" or "BOTTOMLEFT",
+		self.parent, "TOPLEFT", x, -y)
+end
+
+--- Ask again: a token that names somebody new fires no aura event of its own.
+function Row:Renew()
+	if self.container then self.container:UpdateAllAuras() else self:Update() end
+end
+
+--- Era's tooltip and its right-click, which Forever's buttons bring along.
+local function EraIcon(row, g)
+	local b = CreateFrame("Frame", nil, row.host)
+	b:SetSize(g.size, g.size)
+	b.g = g
+	b.icon, b.timer, b.stack, b.edge = Dress(b, g, g.size)
+	b:EnableMouse(true)
+	b:SetScript("OnEnter", function(self)
+		if not (GameTooltip and self.index) then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:SetUnitAura(row.unit, self.index, self.base)
+	end)
+	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	if row.spec.cancel then
+		b:SetScript("OnMouseUp", function(self, button)
+			if button == "RightButton" and self.index and CancelUnitBuff
+				and not InCombatLockdown() then
+				CancelUnitBuff(row.unit, self.index, self.base)
+			end
+		end)
+	end
+	return b
+end
+
+function Row:Update()
+	if self.container then return end
+	local x, n, gap = 0, 0, self.spec.gap or 3
+	local now = GetTime()
+	local base = self.spec.groups[1].filter:match("^%u+")
+	local list = UnitExists(self.unit) and ReadAuras(self.unit, base, self.read) or {}
+	if base == "HELPFUL" then table.sort(list, EndsFirst) end
+	for _, g in ipairs(self.spec.groups) do
+		local shown = 0
+		self.icons[g.key] = self.icons[g.key] or {}
+		local pool = self.icons[g.key]
+		for _, a in ipairs(list) do
+			if not a.used and shown < g.max and n < (self.fits or 40) and (not g.test or g.test(a)) then
+				a.used = true
+				shown, n = shown + 1, n + 1
+				local b = pool[shown] or EraIcon(self, g)
+				pool[shown] = b
+				b.index, b.base = a.index, base
+				b.icon:SetTexture(a.icon)
+				local left = a.exp > 0 and a.exp - now or 0
+				b.timer:SetText(left > 0 and left <= SHORT and tostring(math.ceil(left)) or "")
+				b.stack:SetText(a.count > 1 and tostring(a.count) or "")
+				if g.typed then b.edge:SetVertexColor(DebuffColour(a.kind)) end
+				b:ClearAllPoints()
+				if self.spec.right then
+					b:SetPoint("BOTTOMRIGHT", self.host, "BOTTOMRIGHT", -x, 0)
+				else
+					b:SetPoint("BOTTOMLEFT", self.host, "BOTTOMLEFT", x, 0)
+				end
+				b:Show()
+				x = x + g.size + (g.room or 0) + gap
+			end
+		end
+		for i = shown + 1, #pool do pool[i].index = nil pool[i]:Hide() end
+	end
+	self.count = n
+end
+
+local function Mine(a) return a.mine end
+local function IsShort(a) return a.dur > 0 and a.dur <= SHORT end
+local function Yours(a) return a.yours end
+
+-- The word on a mob's buff this class can take off, and nothing for the rest.
+local TAKES = { MAGE = L.combat_focus.steal, PRIEST = L.combat_focus.dispel,
+	SHAMAN = L.combat_focus.purge }
+
+-- ---------------------------------------------------------------------------
+-- casts
+-- ---------------------------------------------------------------------------
+
+local function CastTick(f)
+	local now = GetTime() * 1000
+	if now >= f.ends then
+		f:SetScript("OnUpdate", nil)
+		f:Hide()
+		return
+	end
+	local done = (now - f.starts) / (f.ends - f.starts)
+	f.bar:SetValue(f.channel and 1 - done or done)
+	if f.time then f.time:SetText(string.format("%.1f", (f.ends - now) / 1000)) end
+end
+
+local function CastBar(parent, unit, w, h, colour)
+	local f = NamedBar(parent, w, h, h > 14 and 12 or 10)
+	f.unit = unit
+	f.bar:SetColors(colour)
+	if unit == "player" then
+		f.time = f.value
+	else
+		f.value:SetText(L.combat_focus.interrupt)
+		-- A cast that can't be interrupted: the same fill in grey, and no
+		-- word. Which one shows is the client's flag to say.
+		local g = f.bar:CreateTexture(nil, "ARTWORK", nil, 2)
+		g:SetTexture(Media.texture.flat)
+		g:SetAllPoints(f.bar:GetStatusBarTexture())
+		g:SetVertexColor(LOCKED[1], LOCKED[2], LOCKED[3], 1)
+		f.locked = g
+	end
+	f:Hide()
+	return f
+end
+
+local function CastStop(f)
+	f:SetScript("OnUpdate", nil)
+	if f.binding then f.binding:SetEnabled(false) end
+	f:Hide()
+end
+
+--- Whatever this unit is casting now, drawn; or nothing. Every cast event
+--  comes here, so a failed press mid-cast re-reads the cast still going.
+local function CastRead(f)
+	local UF = A:GetModule("unitframes")
+	local unit = f.unit
+	if not UnitExists(unit) then return CastStop(f) end
+	local channel = false
+	local name, _, _, starts, ends, _, r7, r8 = UF.CastInfo(unit, false)
+	local locked = r8
+	if type(name) == "nil" then
+		channel = true
+		name, _, _, starts, ends, _, r7 = UF.CastInfo(unit, true)
+		locked = r7
+	end
+	if type(name) == "nil" then return CastStop(f) end
+
+	f.channel = channel
+	if unit == "focus" then
+		f.name:SetFormattedText(L.combat_focus.focus_cast, name)
+	else
+		f.name:SetText(name)
+	end
+	if f.locked then
+		UF.AlphaByFlag(f.locked, locked, 1, 0)
+		UF.AlphaByFlag(f.value, locked, 0, 1)
+		f.value:SetShown(UnitCanAttack("player", unit) and true or false)
+	end
+
+	f:SetScript("OnUpdate", nil)
+	if f.binding then f.binding:SetEnabled(false) end
+	local durationOf = channel and UnitChannelDuration or UnitCastingDuration
+	local duration = durationOf and durationOf(unit)
+	if type(duration) ~= "nil" and f.bar.SetTimerDuration then
+		local dir = Enum.StatusBarTimerDirection
+		f.bar:SetTimerDuration(duration, nil, channel and dir.RemainingTime or dir.ElapsedTime)
+		if f.time then UF.Countdown(f, duration) end
+	elseif type(starts) == "nil" or type(ends) == "nil" then
+		return CastStop(f)
+	elseif A.IsSecret(starts, ends) then
+		-- No object and no numbers: the name and the word still stand.
+		f.bar:SetMinMaxValues(0, 1)
+		f.bar:SetValue(1)
+		if f.time then f.time:SetText("") end
+	elseif ends <= starts then
+		return CastStop(f)
+	else
+		f.starts, f.ends = starts, ends
+		f.bar:SetMinMaxValues(0, 1)
+		f:SetScript("OnUpdate", CastTick)
+		f:Show()
+		return CastTick(f)
+	end
+	f:Show()
+end
+
+local CAST_EVENTS = {
+	"UNIT_SPELLCAST_START", "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_STOP",
+	"UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
+	"UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_UPDATE",
+	"UNIT_SPELLCAST_CHANNEL_STOP",
+}
+
+function CF:Cast(unit)
+	local f = self.casts and self.casts[unit]
+	if f and self.up then CastRead(f) end
+end
+
+--- What gives way to a cast: the swing to yours, and the focus's to the
+--  target's, which share one place. On the bars' own coming and going, so it
+--  holds however a cast ends.
+function CF:HookCasts()
+	local function swing()
+		local SW = A:GetModule("swing")
+		if SW and SW.adopted then SW:UpdateShown() end
+	end
+	self.casts.player:HookScript("OnShow", swing)
+	self.casts.player:HookScript("OnHide", swing)
+	local focus = self.casts.focus
+	if not focus then return end
+	self.casts.target:HookScript("OnShow", function() focus:SetAlpha(0) end)
+	self.casts.target:HookScript("OnHide", function() focus:SetAlpha(1) end)
+end
+
+-- ---------------------------------------------------------------------------
+-- building
+-- ---------------------------------------------------------------------------
+
+--- A secure button over `over`, for targeting and the unit's own menu.
+local function Click(core, unit, tag)
+	local b = CreateFrame("Button", ADDON .. "Focus" .. tag, core, "SecureUnitButtonTemplate")
+	b:SetAttribute("unit", unit)
+	b:SetAttribute("*type1", "target")
+	b:SetAttribute("*type2", "togglemenu")
+	b:RegisterForClicks("AnyUp")
+	b:EnableMouse(true)
+	-- Under everything drawn. Nothing drawn here takes a click but a buff of
+	-- your own, so the rest falls through to this.
+	b:SetFrameLevel(core:GetFrameLevel() + 1)
+	b.unit = unit
+	b:Hide()
+	_G.ClickCastFrames = _G.ClickCastFrames or {}
+	_G.ClickCastFrames[b] = true
+	return b
+end
+
+function CF:BuildMob(host)
+	local m = CreateFrame("Frame", nil, host)
+	At(m, host, 5, 4, 332, 86)
+	self.mob = m
+	local tint = m:CreateTexture(nil, "BACKGROUND")
+	tint:SetTexture(Media.texture.flat)
+	tint:SetAllPoints(m)
+	tint:SetVertexColor(0.55, 0.28, 0.10, 0.22)
+	self.mobHealth = At(NamedBar(m, 228, 20, 13), host, LEFT_X, 37, 228, 20)
+	self.mobHealth.name:SetWidth(214)
+	self.pill = At(NamedBar(m, 86, 20, 12), host, 246, 37, 86, 20)
+	self.pill.name:ClearAllPoints()
+	self.pill.name:SetPoint("CENTER", self.pill.top, "CENTER", 0, 0)
+	self.pill.name:SetJustifyH("CENTER")
+	self.pill.name:SetWidth(80)
+	self.pill.bar:SetMinMaxValues(0, 1)
+	self.pill.bar:SetValue(1)
+	self.mobPower = At(W.CreateBar(m, { height = 4, smooth = false }), host, LEFT_X, 59, 228, 4)
+	self.casts.target = At(CastBar(m, "target", LEFT_W, 18, GOLD), host, LEFT_X, 66, LEFT_W, 18)
+
+	local _, class = UnitClass("player")
+	local word = TAKES[class]
+	local buffs = {}
+	if word and A.isCamelot then
+		buffs[1] = { key = "take", filter = "HELPFUL", size = 24, max = 1, edge = CYAN,
+			candidates = { isStealable = true }, room = #word * 7 + 8,
+			chip = { text = word, colour = CYAN, ink = 0.05 } }
+		buffs[2] = { key = "buffs", filter = "HELPFUL", size = 18, max = 4,
+			candidates = { isStealable = false } }
+	else
+		buffs[1] = { key = "buffs", filter = "HELPFUL", size = 18, max = 6 }
+	end
+	AuraRow(m, { unit = "target", groups = buffs }):Place(LEFT_X - 5, 28)
+	AuraRow(m, { unit = "target", right = true, groups = {
+		{ key = "theirs", filter = "HARMFUL|!PLAYER", size = 19, max = 3, typed = true,
+		  test = function(a) return not a.mine end },
+		{ key = "mine", filter = "HARMFUL|PLAYER", size = 24, max = 4, typed = true, test = Mine },
+	} }):Place(LEFT_X + LEFT_W - 5, 28)
+end
+
+--- Spells already known to be short buffs, left out of the small row so that
+--  none is shown twice: the client has a filter for "a minute or less" and
+--  none for "more than".
+function CF:ShortBuffs()
+	A.db.char.shortBuffs = A.db.char.shortBuffs or {}
+	return A.db.char.shortBuffs
+end
+
+function CF:LearnShortBuffs()
+	local row = self.small
+	if not (row and row.container) or not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return end
+	if A:GetModule("auras").AurasRestricted() then return end
+	local known, new = self:ShortBuffs(), false
+	local hidden = C_Secrets and C_Secrets.ShouldUnitAuraIndexBeSecret
+	for i = 1, 40 do
+		if hidden and hidden("player", i, "HELPFUL") then break end
+		local d = C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
+		if not d or A.IsSecret(d.spellId, d.duration) then break end
+		if d.spellId and d.duration and d.duration > 0 and d.duration <= SHORT
+			and not known[d.spellId] then
+			known[d.spellId], new = true, true
+		end
+	end
+	if new and row.container.SetAuraGroupCandidateFilters then
+		row.container:SetAuraGroupCandidateFilters("rest", { excludeSpellIDs = known })
+	end
+end
+
+function CF:BuildSelf(host)
+	local S = AuraContainerSortMethod
+	self.small = AuraRow(host, { unit = "player", cancel = true, gap = 4, groups = {
+		{ key = "rest", filter = "HELPFUL", size = 17, max = 13, gold = true,
+		  candidates = { excludeSpellIDs = self:ShortBuffs() }, sort = S and S.Expiration,
+		  test = function(a) return not IsShort(a) end } } })
+	self.small:Place(LEFT_X, 111)
+	AuraRow(host, { unit = "player", cancel = true, gap = 7, groups = {
+		{ key = "short", filter = "HELPFUL", size = 24, max = 5,
+		  candidates = { maxDuration = SHORT }, sort = S and S.Expiration, test = IsShort } } })
+		:Place(LEFT_X, 141)
+	AuraRow(host, { unit = "player", right = true, gap = 5, groups = {
+		{ key = "yours", filter = "HARMFUL|RAID", size = 24, max = 5, typed = true, test = Yours },
+		{ key = "others", filter = "HARMFUL|!RAID", size = 24, max = 5, typed = true } } })
+		:Clip(5):Place(LEFT_X + LEFT_W, 141)
+
+	-- Poisons, stones and imbues: the far end of the small row, which its
+	-- thirteen icons stop short of. Never a secure button, so free to come and
+	-- go in a fight.
+	self.enchants = { read = { {}, {} } }
+	for i = 1, 2 do
+		local b = CreateFrame("Frame", nil, host)
+		b:SetSize(17, 17)
+		b.icon, b.timer, b.stack = Dress(b, { gold = true }, 17)
+		b:EnableMouse(true)
+		b:SetScript("OnEnter", A:GetModule("auras").EnchantEnter)
+		b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		b:Hide()
+		self.enchants[i] = b
+	end
+
+	self.health = At(NamedBar(host, LEFT_W, 20, 13), host, LEFT_X, 145, LEFT_W, 20)
+	self.health.bar:AddAbsorb(false)
+	self.power = At(NamedBar(host, LEFT_W, 13, 10), host, LEFT_X, 167, LEFT_W, 13)
+	self.combo = {}
+	for i = 1, 5 do
+		local d = W.Diamond(self.health.top, 13)
+		d.fill:SetPoint("CENTER", host, "TOPLEFT", LEFT_X + 228 + (i - 1) * 21, -173.5)
+		self.combo[i] = d
+	end
+
+	-- The swing, or the cast that takes its place.
+	local under = At(NamedBar(host, LEFT_W, 13), host, LEFT_X, 182, LEFT_W, 13)
+	self.swingTrack = under
+	local sw = CreateFrame("Frame", nil, host)
+	At(sw, host, LEFT_X, 182, LEFT_W, 13)
+	self.swingHost = sw
+	local function hand(label)
+		local f = NamedBar(sw, LEFT_W, 13, 10)
+		f.track:Hide()
+		f.bar:SetColors(SWING)
+		f.name:SetText(label)
+		-- The swing module's own idea of a line: a bar with its name and time.
+		f.bar.plain, f.bar.name, f.bar.time, f.bar.box = true, f.name, f.value, f
+		f.bar:Hide()
+		return f
+	end
+	self.mainHand, self.offHand = hand(L.combat_focus.main_hand), hand(L.combat_focus.off_hand)
+	self.casts.player = At(CastBar(host, "player", LEFT_W, 13, CAST), host, LEFT_X, 182, LEFT_W, 13)
+end
+
+--- What is on each weapon. Nothing fires when one runs out, so it is asked.
+function CF:UpdateEnchants()
+	local E = self.enchants
+	local read = A:GetModule("auras").ReadEnchants(E.read)
+	local x = 0
+	for hand = 2, 1, -1 do
+		local b, r = E[hand], E.read[hand]
+		local on = read and r.has and true or false
+		if on then
+			b.slot = hand == 1 and 16 or 17
+			b.icon:SetTexture(GetInventoryItemTexture and GetInventoryItemTexture("player", b.slot))
+			b.timer:SetText(r.left > 0 and r.left <= SHORT and tostring(math.ceil(r.left)) or "")
+			b.stack:SetText(r.charges > 1 and tostring(r.charges) or "")
+			At(b, self.small.parent, LEFT_X + LEFT_W - 17 - x, 94, 17, 17)
+			x = x + 21
+		end
+		b:SetShown(on)
+	end
+end
+
+--- Two hands side by side, one across. By what is in the hands and not by
+--  which is swinging, or the bars would jump on every blow.
+function CF:LayoutSwing()
+	if not self.mainHand then return end
+	local two = (OffhandHasWeapon and OffhandHasWeapon()) and true or false
+	if self.twoHands ~= two then
+		self.twoHands = two
+		local w = two and (LEFT_W - 6) / 2 or LEFT_W
+		At(self.mainHand, self.swingHost, 0, 0, w, 13)
+		At(self.offHand, self.swingHost, w + 6, 0, w, 13)
+		self.offHand:SetShown(two)
+	end
+	for _, f in ipairs({ self.mainHand, self.offHand }) do
+		local on = f.bar:IsShown()
+		f.name:SetShown(on)
+		f.value:SetShown(on)
+	end
+end
+
+--- One person's line: threat, health, power, debuffs.
+function CF:BuildRow(host, unit)
+	local r = CreateFrame("Frame", nil, host)
+	r:SetSize(RIGHT_W, 20)
+	r.unit = unit
+	r.threat = At(NamedBar(r, 140, 18, 12), r, 0, 0, 140, 18)
+	r.threat.bar:SetMinMaxValues(0, 100)
+	r.threat.name:SetWidth(84)
+	r.shield = r.threat.top:CreateTexture(nil, "OVERLAY")
+	r.shield:SetSize(12, 12)
+	r.shield:SetPoint("LEFT", r.threat.top, "LEFT", 6, 0)
+	Media:SetIcon(r.shield, "guild")
+	r.shield:Hide()
+	if unit ~= "player" then
+		r.health = At(NamedBar(r, 66, 13), r, 150, 0, 66, 13)
+		r.power = At(W.CreateBar(r, { height = 4, smooth = false }), r, 150, 14, 66, 4)
+		AuraRow(r, { unit = unit, right = false, groups = {
+			{ key = "yours", filter = "HARMFUL|RAID", size = 19, max = 4, typed = true, test = Yours },
+			{ key = "others", filter = "HARMFUL|!RAID", size = 19, max = 4, typed = true } } })
+			:Clip(4):Place(224, 19)
+	end
+	return r
+end
+
+--- One person's box, for the one who heals them.
+function CF:BuildBox(host, unit)
+	local b = CreateFrame("Frame", nil, host)
+	b:SetSize(100, 62)
+	b.unit = unit
+	local box = NamedBar(b, 100, 58, nil, true)
+	box:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+	box:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 5)
+	box.bar:AddAbsorb(false)
+	b.box = box
+	b.power = W.CreateBar(b, { height = 3, smooth = false })
+	b.power:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)
+	b.power:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
+	b.shield = box.top:CreateTexture(nil, "OVERLAY")
+	b.shield:SetSize(13, 13)
+	b.shield:SetPoint("TOPLEFT", box.top, "TOPLEFT", 6, -6)
+	Media:SetIcon(b.shield, "guild")
+	b.shield:Hide()
+	b.name = W.Text(box.top, "unitName", "LEFT", nil, 13)
+	b.name:SetPoint("TOPLEFT", box.top, "TOPLEFT", 6, -5)
+	b.name:SetWordWrap(false)
+	b.name:SetTextColor(1, 1, 1)
+	b.aggro = Chip(box.top, L.combat_focus.aggro, RED, 1)
+	b.aggro:SetPoint("TOPRIGHT", box.top, "TOPRIGHT", -4, -4)
+	b.aggro:Hide()
+	b.buffs = AuraRow(box.top, { unit = unit, gap = 2, groups = {
+		{ key = "mine", filter = "HELPFUL|PLAYER", size = 19, max = 2, test = Mine } } })
+	b.debuffs = AuraRow(box.top, { unit = unit, right = true, gap = 2, groups = {
+		{ key = "yours", filter = "HARMFUL|RAID", size = 19, max = 4, typed = true, test = Yours },
+		{ key = "others", filter = "HARMFUL|!RAID", size = 19, max = 4, typed = true } } })
+	-- The word and the purple edge, on an aura square too small to see: they
+	-- reach outside it, where the row above is cut off.
+	AuraRow(box.top, { unit = unit, groups = {
+		{ key = "chip", filter = "HARMFUL|RAID", size = 1, max = 1, test = Yours, bare = true,
+		  chip = { text = L.combat_focus.dispel, colour = PURPLE, on = box.top, y = 19 } } } })
+		:Place(1, 2)
+	return b
+end
+
+function CF:BuildAssist(host)
+	local f = CreateFrame("Frame", nil, host)
+	At(f, host, RIGHT_X, 148, RIGHT_W, 18)
+	local t = Title(f, L.combat_focus.assist)
+	t:SetPoint("LEFT", f, "LEFT", 2, 0)
+	f.who = At(NamedBar(f, 76, 17, 12), f, 36, 0, 76, 17)
+	f.who.name:SetWidth(66)
+	f.who.bar:SetMinMaxValues(0, 1)
+	f.who.bar:SetValue(1)
+	f.same = CreateFrame("Frame", nil, f)
+	At(f.same, f, 120, 0, 120, 18)
+	local s = Title(f.same, L.combat_focus.same_target)
+	s:SetPoint("LEFT", f.same, "LEFT", 0, 0)
+	f.other = At(NamedBar(f, 190, 17, 12), f, 120, 0, 190, 17)
+	f.other.name:SetWidth(176)
+	Outline(f.other, WHITE)
+	self.assist = f
+end
+
+function CF:Build()
+	if self.core then return end
+	self.auraRows, self.casts, self.rows, self.boxes, self.clicks = {}, {}, {}, {}, {}
+	local core = CreateFrame("Frame", ADDON .. "CombatFocus", UIParent)
+	core:SetSize(FULL_W, FULL_H)
+	core:Hide()
+	self.core = core
+
+	-- The glass is not the core: it shrinks when nothing is targeted, in a
+	-- fight too, and the core carries the secure buttons and may not.
+	local glass = Glass.CreatePanel(core, { corner = 14, fill = "glassStrong",
+		shadow = A.db.profile.glass.shadow })
+	glass:SetPoint("BOTTOMLEFT", core, "BOTTOMLEFT", 0, 0)
+	glass:SetPoint("BOTTOMRIGHT", core, "BOTTOMRIGHT", 0, 0)
+	glass:SetHeight(FULL_H)
+	glass:SetFrameLevel(core:GetFrameLevel())
+	self.glass = glass
+
+	local art = CreateFrame("Frame", nil, core)
+	art:SetAllPoints(core)
+	art:SetFrameLevel(core:GetFrameLevel() + 3)
+	self.art = art
+
+	self:BuildMob(art)
+	-- The focus's cast sits where the target's does, and needs no target.
+	if A.isCamelot then
+		self.casts.focus = At(CastBar(art, "focus", LEFT_W, 18, GOLD), art, LEFT_X, 66, LEFT_W, 18)
+	end
+	self:BuildSelf(art)
+	self:HookCasts()
+
+	local rule = art:CreateTexture(nil, "ARTWORK")
+	rule:SetTexture(Media.texture.flat)
+	rule:SetVertexColor(1, 1, 1, 0.14)
+	rule:SetWidth(1)
+	rule:SetPoint("TOP", self.glass, "TOPLEFT", RULE_X, -10)
+	rule:SetPoint("BOTTOM", self.glass, "BOTTOMLEFT", RULE_X, 10)
+
+	local list = CreateFrame("Frame", nil, art)
+	list:SetAllPoints(art)
+	self.list = list
+	Title(list, L.combat_focus.threat):SetPoint("TOPLEFT", list, "TOPLEFT", RIGHT_X + 2, -5)
+	Title(list, L.combat_focus.health):SetPoint("TOPLEFT", list, "TOPLEFT", RIGHT_X + 150, -5)
+	for _, unit in ipairs(ROWS) do self.rows[unit] = self:BuildRow(list, unit) end
+	self:BuildAssist(list)
+
+	local heal = CreateFrame("Frame", nil, art)
+	heal:SetAllPoints(art)
+	self.heal = heal
+	Title(heal, L.combat_focus.party):SetPoint("TOPLEFT", heal, "TOPLEFT", RIGHT_X + 2, -5)
+	for _, unit in ipairs({ "pet", "party1", "party2", "party3", "party4" }) do
+		self.boxes[unit] = self:BuildBox(heal, unit)
+	end
+
+	self.cdTitle = Title(art, L.combat_focus.cooldowns)
+	self.cooldowns = {}
+
+	self.clicks.player = Click(core, "player", "Player")
+	self.clicks.target = Click(core, "target", "Target")
+	for _, unit in ipairs({ "pet", "party1", "party2", "party3", "party4" }) do
+		self.clicks[unit] = Click(core, unit, unit:gsub("^%l", string.upper))
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- cooldowns
+-- ---------------------------------------------------------------------------
+
+local function SpellNameIcon(id)
+	if C_Spell and C_Spell.GetSpellInfo then
+		local s = C_Spell.GetSpellInfo(id)
+		if s then return s.name, s.iconID end
+		return nil
+	end
+	local name, _, icon = GetSpellInfo(id)
+	return name, icon
+end
+
+local function CooldownOf(id)
+	if C_Spell and C_Spell.GetSpellCooldown then
+		local c = C_Spell.GetSpellCooldown(id)
+		if c then return c.startTime, c.duration, c end
+		return nil
+	end
+	if GetSpellCooldown then return GetSpellCooldown(id) end
+end
+
+--- Cooldowns of ten seconds or more, seen out of combat. Only needed on a
+--  client that will not say a spell's cooldown until it is running.
+function CF:Seen()
+	A.db.char.seenCooldowns = A.db.char.seenCooldowns or {}
+	return A.db.char.seenCooldowns
+end
+
+--- Every spell you have with a cooldown worth a slot: name, id and icon, in
+--  spellbook order, the highest rank standing for the rest. `all` keeps the
+--  ones switched off, for the settings page.
+function CF:CooldownSpells(all)
+	local out, at = {}, {}
+	local off, seen = cfg().cooldowns or {}, self:Seen()
+	for _, id in ipairs(A.KnownSpells()) do
+		local name, icon = SpellNameIcon(id)
+		if type(name) == "string" and not A.IsSecret(name) then
+			local base = GetSpellBaseCooldown and GetSpellBaseCooldown(id)
+			if A.IsSecret(base) then base = nil end
+			if (base and base >= COOLDOWN_MIN * 1000) or seen[name] then
+				if at[name] then
+					at[name].id, at[name].icon = id, icon
+				elseif all or off[name] ~= false then
+					local s = { name = name, id = id, icon = icon }
+					at[name] = s
+					out[#out + 1] = s
+				end
+			end
+		end
+	end
+	return out
+end
+
+function CF:LearnCooldowns()
+	if InCombatLockdown() then return end
+	local seen, new = self:Seen(), false
+	for _, id in ipairs(A.KnownSpells()) do
+		local _, dur = CooldownOf(id)
+		if not A.IsSecret(dur) and dur and dur >= COOLDOWN_MIN then
+			local name = SpellNameIcon(id)
+			if type(name) == "string" and not A.IsSecret(name) and not seen[name] then
+				seen[name], new = true, true
+			end
+		end
+	end
+	return new
+end
+
+local CD = 26
+
+local function CooldownIcon(parent)
+	local f = CreateFrame("Frame", nil, parent)
+	f:SetSize(CD, CD)
+	f.icon = f:CreateTexture(nil, "ARTWORK")
+	f.icon:SetAllPoints(f)
+	f.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	W.AddMask(f.icon, f, Media.texture.slotMask, f.icon)
+	local cd = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate")
+	cd:SetAllPoints(f)
+	if cd.SetDrawEdge then cd:SetDrawEdge(false) end
+	if cd.SetDrawBling then cd:SetDrawBling(false) end
+	if cd.SetHideCountdownNumbers then cd:SetHideCountdownNumbers(false) end
+	f.cd = cd
+	return f
+end
+
+--- One icon: grey with the client's own count while it is away. The global
+--  cooldown is not a cooldown.
+local function UpdateCooldown(f)
+	local start, dur, info = CooldownOf(f.id)
+	local away
+	if info and type(info.isActive) ~= "nil" then
+		away = info.isActive and not info.isOnGCD and true or false
+	elseif A.IsSecret(dur) then
+		away = false
+	else
+		away = (dur or 0) > 1.5 and (start or 0) > 0
+	end
+	f.icon:SetDesaturated(away)
+	local v = away and 0.45 or 1
+	f.icon:SetVertexColor(v, v, v)
+	f.away = away
+	if not away then
+		f.cd:Hide()
+		f.start = nil
+		return
+	end
+	local durationOf = C_Spell and C_Spell.GetSpellCooldownDuration
+	local d = durationOf and durationOf(f.id, true)
+	if type(d) ~= "nil" and f.cd.SetCooldownFromDurationObject then
+		f.cd:SetCooldownFromDurationObject(d)
+		f.cd:Show()
+	elseif not A.IsSecret(start, dur) then
+		if f.start ~= start or f.dur ~= dur then
+			f.start, f.dur = start, dur
+			f.cd:SetCooldown(start, dur)
+		end
+		f.cd:Show()
+	end
+end
+
+function CF:UpdateCooldowns()
+	for i = 1, self.cdCount or 0 do UpdateCooldown(self.cooldowns[i]) end
+end
+
+--- Which spells, and where. A row along the bottom right; on your own, a
+--  block three high beside your character.
+function CF:LayoutCooldowns()
+	local spells = self:CooldownSpells()
+	local solo = self.mode == "solo"
+	local most = solo and 12 or 8
+	local n = math.min(#spells, most)
+	self.cdCount = n
+	self.cdTitle:ClearAllPoints()
+	self.cdTitle:SetPoint("TOPLEFT", self.art, "TOPLEFT", RIGHT_X + 2, solo and -94 or -178)
+	self.cdTitle:SetShown(n > 0)
+	local cols = solo and math.max(2, math.ceil(n / 3)) or most
+	for i = 1, n do
+		local f = self.cooldowns[i] or CooldownIcon(self.art)
+		self.cooldowns[i] = f
+		f.id, f.start = spells[i].id, nil
+		f.icon:SetTexture(spells[i].icon)
+		local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
+		if solo then
+			At(f, self.art, RIGHT_X + col * 31, 110 + row * 29)
+		else
+			At(f, self.art, RIGHT_X + 66 + col * 31, 171)
+		end
+		f:Show()
+	end
+	for i = n + 1, #self.cooldowns do self.cooldowns[i]:Hide() end
+	self:UpdateCooldowns()
+	return solo and n > 0 and cols or 0
+end
+
+-- ---------------------------------------------------------------------------
+-- layout: out of combat only
+-- ---------------------------------------------------------------------------
+
+--- Hand a click button to the client: shown while its unit exists, and for a
+--  threat row only out of a fight, when the row is where it rests.
+local function Watch(b, how)
+	if b.how == how then return end
+	if b.how == "unit" and UnregisterUnitWatch then UnregisterUnitWatch(b) end
+	if b.how == "rest" and UnregisterStateDriver then UnregisterStateDriver(b, "visibility") end
+	b.how = how
+	if how == "unit" and RegisterUnitWatch then
+		RegisterUnitWatch(b)
+	elseif how == "rest" and RegisterStateDriver then
+		RegisterStateDriver(b, "visibility", "[combat] hide; [@" .. b.unit .. ",exists] show; hide")
+	else
+		b:Hide()
+	end
+end
+
+--- What the layout depends on, as one string: when it changes, lay out again.
+function CF:Signature()
+	self.role = self:Role()
+	local grouped = Grouped()
+	local mode = "solo"
+	if grouped or UnitExists("pet") then
+		mode = (self.role == "healer" and grouped) and "boxes" or "list"
+	end
+	local tank = self:Tank()
+	local s = mode .. self.role .. tostring(tank)
+	for _, unit in ipairs(ROWS) do
+		if UnitExists(unit) then s = s .. unit end
+	end
+	return s, mode, tank
+end
+
+function CF:Layout()
+	if InCombatLockdown() or not self.up then return end
+	local sig, mode, tank = self:Signature()
+	self.signature, self.mode, self.tank, self.tankNow = sig, mode, tank, tank
+	wipe(classOf)
+	local core = self.core
+	core:SetScale((A.db.profile.scale or 1) * (cfg().scale or 1))
+	self.list:SetShown(mode == "list")
+	self.heal:SetShown(mode == "boxes")
+
+	local cols = self:LayoutCooldowns()
+	local w = FULL_W
+	if mode == "solo" then w = cols > 0 and (RIGHT_X + cols * 31 + 7) or (RULE_X + 3) end
+	core:SetSize(w, FULL_H)
+
+	local C = self.clicks
+	At(C.player, core, LEFT_X, 143, LEFT_W, 54)
+	At(C.target, core, LEFT_X, 35, LEFT_W, 30)
+	Watch(C.player, "unit")
+	Watch(C.target, "unit")
+
+	-- The rows at rest, and their buttons under them.
+	self:ArrangeRows(true)
+	self:LayoutBoxes()
+	for unit, b in pairs(C) do
+		if unit ~= "player" and unit ~= "target" then
+			if mode == "list" then
+				local r = self.rows[unit]
+				At(b, core, RIGHT_X, r.y or 20, RIGHT_W, 20)
+				Watch(b, "rest")
+			elseif mode == "boxes" and self.boxes[unit].at then
+				local p = self.boxes[unit].at
+				At(b, core, p[1], p[2], p[3], p[4])
+				Watch(b, "unit")
+			else
+				Watch(b, nil)
+			end
+		end
+	end
+	for _, r in ipairs(self.auraRows) do r:Renew() end
+	self:LayoutSwing()
+	self:Refresh()
+end
+
+function CF:LayoutBoxes()
+	local others = {}
+	local tank = self.tank
+	if tank == "player" or not self.boxes[tank or ""] then tank = nil end
+	for unit, b in pairs(self.boxes) do b.at = nil b:Hide() end
+	if self.mode ~= "boxes" then return end
+	for _, unit in ipairs({ "party1", "party2", "party3", "party4", "pet" }) do
+		if UnitExists(unit) and unit ~= tank then others[#others + 1] = unit end
+	end
+	local function put(unit, x, y, w, h)
+		local b = self.boxes[unit]
+		b.at = { x, y, w, h }
+		At(b, self.heal, x, y, w, h)
+		local big = unit == tank
+		b.shield:SetShown(big)
+		b.name:SetPoint("TOPLEFT", b.box.top, "TOPLEFT", big and 22 or 6, -5)
+		b.name:SetWidth(big and 180 or (w - 12))
+		-- Two debuffs at the very least, and always room for a buff of yours.
+		local slots = math.max(2, math.min(4, math.floor((w - 31) / 21)))
+		b.debuffs:Clip(slots)
+		b.buffs:Clip(math.max(1, math.min(2, math.floor((w - 8 - slots * 21) / 21))))
+		b.buffs:Place(4, h - 9)
+		b.debuffs:Place(w - 4, h - 9)
+		b:Show()
+	end
+	if tank then put(tank, RIGHT_X, 20, RIGHT_W, 66) end
+	local n = #others
+	-- No tank known: the others take both lines, two and two.
+	local per = (tank or n <= 2) and math.max(n, 1) or 2
+	if not tank and n > 4 then per = 3 end
+	local w = math.min(tank and 101 or 155, (RIGHT_W - (per - 1) * 6) / per)
+	for i, unit in ipairs(others) do
+		local col, row = (i - 1) % per, math.floor((i - 1) / per)
+		put(unit, RIGHT_X + col * (w + 6), (tank and 92 or 20) + row * 72, w, 66)
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- threat
+-- ---------------------------------------------------------------------------
+
+local read = {}      -- unit -> { holding, share, raw, secret }, reused
+
+--- Every row's threat on the current target. Target and nothing else: the
+--  client keeps any other unit's table to itself.
+function CF:ReadThreat()
+	local mob = UnitExists("target") and UnitCanAttack("player", "target")
+	local holder, secret = nil, false
+	for _, unit in ipairs(ROWS) do
+		local r = read[unit] or {}
+		read[unit] = r
+		r.on, r.holding, r.share, r.raw = false, false, nil, nil
+		if mob and UnitDetailedThreatSituation and UnitExists(unit) then
+			local holding, _, share, raw = UnitDetailedThreatSituation(unit, "target")
+			if type(share) ~= "nil" then
+				r.on, r.share = true, share
+				if A.IsSecret(holding, share, raw) then
+					secret = true
+				else
+					r.holding, r.raw = holding and true or false, raw or 0
+					if holding then holder = unit end
+				end
+			end
+		end
+	end
+	self.holder, self.threatSecret = holder, secret
+end
+
+local rank = {}
+local function ByThreat(a, b)
+	local x, y = read[a], read[b]
+	if x.on ~= y.on then return x.on end
+	if x.on then
+		if x.holding ~= y.holding then return x.holding end
+		if x.share ~= y.share then return x.share > y.share end
+		if x.raw ~= y.raw then return x.raw > y.raw end
+	end
+	return rank[a] < rank[b]
+end
+
+local order = {}
+--- Put the rows in order: threat's in a fight, their fixed one out of it.
+function CF:ArrangeRows(force)
+	wipe(order)
+	for i, unit in ipairs(ROWS) do
+		rank[unit] = i
+		if UnitExists(unit) then order[#order + 1] = unit end
+	end
+	if InCombatLockdown() and not self.threatSecret then table.sort(order, ByThreat) end
+	local step = #order > 5 and 20 or 24
+	local now = table.concat(order, " ")
+	if now == self.arranged and not force then return end
+	self.arranged = now
+	for _, unit in ipairs(ROWS) do self.rows[unit]:Hide() self.rows[unit].y = nil end
+	for i, unit in ipairs(order) do
+		local r = self.rows[unit]
+		r.y = 20 + (i - 1) * step
+		At(r, self.list, RIGHT_X, r.y)
+		r:Show()
+	end
+end
+
+--- Has it gone wrong, or is it about to, and whose row says so. The judging
+--  is the threat module's: one place decides, and the screen flash and the
+--  nameplates agree with this.
+function CF:Judge()
+	self.state, self.warnRow, self.wrongRow = nil, nil, nil
+	local TH = A:GetModule("threat")
+	if not (TH and TH.enabled) then return end
+	local mine = TH:For("player")
+	-- Measured against some other mob, it says nothing about this one.
+	if mine and mine.mob ~= "target" then mine = nil end
+	local holder, tank = self.holder, self.tankNow
+	if holder and tank and holder ~= tank then self.wrongRow = holder end
+	if not mine then return end
+	if mine.tier == TH.TIER.FAIL then
+		self.state = RED
+		self.wrongRow = holder
+	elseif mine.tier == TH.TIER.WARN then
+		self.state = ORANGE
+		if mine.reason == "losing" then
+			local best, most = nil, 0
+			for _, unit in ipairs(ROWS) do
+				local r = read[unit]
+				if unit ~= "player" and r.on and (r.raw or 0) > most then best, most = unit, r.raw end
+			end
+			self.warnRow = best
+		else
+			self.warnRow = "player"
+		end
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- drawing, ten times a second
+-- ---------------------------------------------------------------------------
+
+local function UpdateRow(r, tank)
+	local unit = r.unit
+	local t, v = r.threat, read[unit]
+	t.bar:SetColors(unit == "pet" and PET or ClassColour(unit))
+	t.name:SetText((UnitName(unit)))
+	local shield = unit == tank
+	r.shield:SetShown(shield)
+	t.name:SetPoint("LEFT", t.top, "LEFT", shield and 21 or 7, 0)
+	if v.on then
+		t.bar:SetValue(v.share)
+		t.value:SetFormattedText("%d%%", v.share)
+	else
+		t.bar:SetValue(0)
+		t.value:SetText("")
+	end
+	Outline(t, (CF.wrongRow == unit and RED) or (CF.warnRow == unit and ORANGE)
+		or (unit == "player" and WHITE) or nil)
+	if r.health then
+		FillHealth(r.health.bar, unit)
+		W.HealthColor(r.health.bar:GetStatusBarTexture(), unit, HEALTH_STOPS)
+		FillPower(r.power, unit)
+	end
+	if Offline(unit) or Dead(unit) then r:SetAlpha(0.4)
+	elseif unit == "player" then r:SetAlpha(1)
+	else W.RangeAlpha(r, unit, 0.55) end
+end
+
+local function UpdateBox(b, tank)
+	local unit = b.unit
+	if not b.at then return end
+	b.name:SetText((UnitName(unit)))
+	FillHealth(b.box.bar, unit)
+	W.HealthColor(b.box.bar:GetStatusBarTexture(), unit, HEALTH_STOPS)
+	b.box.bar:UpdateAbsorb(unit)
+	FillPower(b.power, unit)
+	-- Any mob at all, which the client will say of somebody in your group.
+	local s = UnitThreatSituation and UnitThreatSituation(unit)
+	if A.IsSecret(s) then s = nil end
+	local aggro = s and s >= 2 and unit ~= tank and unit ~= "pet"
+	b.aggro:SetShown(aggro and true or false)
+	Outline(b.box, aggro and RED or nil)
+	if Offline(unit) or Dead(unit) then b:SetAlpha(0.35)
+	else W.RangeAlpha(b, unit, 0.4) end
+end
+
+--- Who to follow: a friend on focus, else the group's main assist, else the
+--  tank. Never yourself.
+function CF:AssistUnit()
+	if self.role ~= "damage" or not Grouped() then return nil end
+	if A.isCamelot and UnitExists("focus") and UnitCanAssist("player", "focus") then
+		local me = UnitIsUnit("focus", "player")
+		if A.IsSecret(me) or not me then return "focus" end
+	end
+	if GetPartyAssignment then
+		for _, unit in ipairs(PARTY) do
+			if UnitExists(unit) and GetPartyAssignment("MAINASSIST", unit) then return unit end
+		end
+	end
+	local tank = self.tankNow
+	return tank ~= "player" and tank or nil
+end
+
+function CF:UpdateAssist()
+	local f, unit = self.assist, self:AssistUnit()
+	f:SetShown(unit ~= nil)
+	if not unit then return end
+	f.who.name:SetText((UnitName(unit)))
+	f.who.bar:SetColors(ClassColour(unit))
+	local theirs = unit .. "target"
+	local has = UnitExists(theirs)
+	if not has then
+		f.same:Hide()
+		f.other:Hide()
+		return
+	end
+	local same = false
+	-- Passed on as it comes: it can be secret, and a secret has no truth.
+	if UnitExists("target") then same = UnitIsUnit(theirs, "target") end
+	if type(same) == "nil" then same = false end
+	W.ShowFromBoolean(f.same, same)
+	f.other:Show()
+	A:GetModule("unitframes").AlphaByFlag(f.other, same, 0, 1)
+	f.other.name:SetText((UnitName(theirs)))
+	f.other.bar:SetColors(Palette:HealthColor(theirs))
+	FillHealth(f.other.bar, theirs)
+end
+
+function CF:UpdateMob()
+	local on = UnitExists("target") and true or false
+	if self.mobOn ~= on then
+		self.mobOn = on
+		self.mob:SetShown(on)
+	end
+	-- Only on your own does the block shorten: in a group the right half still
+	-- wants its height.
+	local h = (self.mode == "solo" and not on
+		and not (self.casts.focus and self.casts.focus:IsShown())) and REST_H or FULL_H
+	if self.glassH ~= h then
+		self.glassH = h
+		self.glass:SetHeight(h)
+	end
+	if not on then return end
+	local m = self.mobHealth
+	m.name:SetText((UnitName("target")))
+	FillHealth(m.bar, "target")
+	m.bar:SetColors(Palette:HealthColor("target"))
+	FillPower(self.mobPower, "target")
+
+	local who = "targettarget"
+	local has = UnitExists(who) and true or false
+	self.pill:SetShown(has)
+	if has then
+		self.pill.name:SetFormattedText(L.combat_focus.on_who, (UnitName(who)))
+		local player = UnitIsPlayer(who)
+		if A.IsSecret(player) or player then self.pill.bar:SetColors(ClassColour(who))
+		else self.pill.bar:SetColors(PET) end
+		Outline(self.pill, self.wrongRow and RED or nil)
+	end
+end
+
+local function PowerLabel(unit)
+	local _, token = UnitPowerType(unit)
+	if A.IsSecret(token) then return "" end
+	return _G[token or "MANA"] or ""
+end
+
+function CF:UpdateSelf()
+	local h = self.health
+	h.name:SetText((UnitName("player")))
+	h.bar:SetColors(ClassColour("player"))
+	FillHealth(h.bar, "player")
+	h.bar:UpdateAbsorb("player")
+
+	local p = self.power
+	Fill(p.bar, UnitPower("player"), UnitPowerMax("player"))
+	p.bar:SetColors(Palette:PowerColor("player"))
+	p.name:SetText(PowerLabel("player"))
+
+	local _, class = UnitClass("player")
+	local _, token = UnitPowerType("player")
+	local combo = class == "ROGUE" or (class == "DRUID" and token == "ENERGY")
+	if self.comboOn ~= combo then
+		self.comboOn = combo
+		self.comboAt = nil
+		p:SetWidth(combo and 208 or LEFT_W)
+		for _, d in ipairs(self.combo) do
+			d.fill:SetShown(combo)
+			d.rim:SetShown(combo)
+			if not combo then d.glow:Hide() end
+		end
+	end
+	if not combo then return end
+	local n = GetComboPoints and GetComboPoints("player", "target") or 0
+	if A.IsSecret(n) then n = 0 end
+	if self.comboAt == n then return end
+	self.comboAt = n
+	local c = n >= 5 and GOLD or { 1, 0.54, 0.40, 1 }
+	for i, d in ipairs(self.combo) do
+		local lit = i <= n
+		d.fill:SetVertexColor(c[1], c[2], c[3], lit and 1 or 0)
+		d.rim:SetVertexColor(lit and c[1] or 0.6, lit and c[2] or 0.6, lit and c[3] or 0.6, 1)
+		d.glow:SetVertexColor(c[1], c[2], c[3], 0.6)
+		d.glow:SetShown(lit and n >= 5)
+	end
+end
+
+function CF:UpdateEdge()
+	local s = self.state
+	if self.edge == s and self.edged then return end
+	self.edge, self.edged = s, true
+	self.glass:SetEdgeColor(s or Palette.c.glassEdge)
+	self.glass:SetRimGlow(s)
+end
+
+function CF:Refresh()
+	if not self.up then return end
+	self:ReadThreat()
+	self:Judge()
+	self:UpdateMob()
+	self:UpdateSelf()
+	self:UpdateEdge()
+	if self.mode == "list" then
+		self:ArrangeRows()
+		local tank = self.tankNow
+		for _, unit in ipairs(order) do UpdateRow(self.rows[unit], tank) end
+		self:UpdateAssist()
+	elseif self.mode == "boxes" then
+		for unit, b in pairs(self.boxes) do
+			if UnitExists(unit) then UpdateBox(b, self.tank) end
+		end
+	end
+end
+
+local function Tick(_, dt)
+	if not CF.up then return end
+	-- The group, the role or the tank changed: placed again once the fight
+	-- lets us. Asked here rather than of six events that each miss a case.
+	CF.slow = (CF.slow or 0) + (dt or 0.1)
+	local slow = CF.slow >= 0.5
+	if slow then
+		CF.slow = 0
+		if not InCombatLockdown() and CF:Signature() ~= CF.signature then CF:Layout() end
+		CF.tankNow = CF:Tank()
+	end
+	CF:Refresh()
+	if not slow then return end
+	CF:UpdateCooldowns()
+	for _, r in ipairs(CF.auraRows) do r:Update() end
+	CF:UpdateEnchants()
+	if not InCombatLockdown() then
+		CF:LearnShortBuffs()
+		if not GetSpellBaseCooldown and CF:LearnCooldowns() then CF:Layout() end
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- up and down
+-- ---------------------------------------------------------------------------
+
+--- Should the block be up right now?
+function CF:Wanted()
+	if not self.enabled then return false end
+	local show = cfg().show
+	if show == "always" then return true end
+	if show == "party" then return Grouped() and not InRaid() end
+	return false
+end
+
+--- Blizzard's own, kept away: the modules that hide them are held, and the
+--  party frames give theirs back as they go.
+function CF:HideBlizzard()
+	for _, name in ipairs({ "unitframes", "partyframes", "auras" }) do
+		local m = A:GetModule(name)
+		if m and m.HideBlizzard then m:HideBlizzard() end
+	end
+end
+
+function CF:RegisterEvents()
+	for _, e in ipairs(CAST_EVENTS) do
+		A:RegisterEvent(self, e, function(_, _, unit)
+			if unit == "player" or unit == "target" or unit == "focus" then CF:Cast(unit) end
+		end)
+	end
+	-- Era's casts for a target come from the library as well as the client.
+	local lib = LibStub and LibStub("LibClassicCasterino", true)
+	if lib and not self.hooked then
+		self.hooked = true
+		for _, e in ipairs(CAST_EVENTS) do
+			lib.RegisterCallback(self, e, function(_, unit)
+				if unit == "target" then CF:Cast("target") end
+			end)
+		end
+	end
+	local function renew(unit)
+		for _, r in ipairs(CF.auraRows) do
+			if r.unit == unit then r:Renew() end
+		end
+	end
+	A:RegisterEvent(self, "PLAYER_TARGET_CHANGED", function()
+		-- Shown first: a hidden container is not listening.
+		CF:Refresh()
+		renew("target")
+		CF:Cast("target")
+	end)
+	if A.isCamelot then
+		A:RegisterEvent(self, "PLAYER_FOCUS_CHANGED", function() CF:Cast("focus") end)
+	else
+		A:RegisterEvent(self, "UNIT_AURA", function(_, _, unit)
+			for _, r in ipairs(CF.auraRows) do
+				if r.unit == unit then r:Update() end
+			end
+		end)
+	end
+	A:RegisterEvent(self, "SPELL_UPDATE_COOLDOWN", function() CF:UpdateCooldowns() end)
+	A:RegisterEvent(self, "SPELLS_CHANGED", function() CF:Layout() end)
+	A:RegisterEvent(self, "UNIT_INVENTORY_CHANGED", function(_, _, unit)
+		if unit == "player" then CF:LayoutSwing() end
+	end)
+end
+
+local OWN_EVENTS = { "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "UNIT_AURA",
+	"SPELL_UPDATE_COOLDOWN", "SPELLS_CHANGED", "UNIT_INVENTORY_CHANGED" }
+
+function CF:Up()
+	if self.up then return self:Layout() end
+	self:Build()
+	self.up = true
+	for _, name in ipairs(STANDS_IN_FOR) do A:HoldModule(name, BY) end
+	self:HideBlizzard()
+	self.core:Show()
+	A.Movers:Register("combatfocus", self.core,
+		{ point = "BOTTOM", relPoint = "BOTTOM", x = 0, y = 190 }, L.movers.name.combatfocus)
+	A.Fader:Register(self.core, {})
+	A.Fader:Refresh()
+	self:RegisterEvents()
+	A:RegisterTicker(self, Tick)
+	self:Layout()
+	local SW = A:GetModule("swing")
+	if SW then
+		SW:Adopt({ host = self.swingHost, main = self.mainHand.bar, off = self.offHand.bar,
+			layout = function() CF:LayoutSwing() end,
+			casting = function() return CF.casts.player:IsShown() end,
+			ranged = function(ranged)
+				CF.mainHand.name:SetText(ranged and L.combat_focus.auto_shot or L.combat_focus.main_hand)
+			end })
+	end
+	for unit in pairs(self.casts) do self:Cast(unit) end
+	self:MoveTimers()
+end
+
+--- Breath, fatigue and feign death hang off the player's capsule, or off the
+--  block while it has the capsule's place.
+function CF:MoveTimers()
+	local TM = A:GetModule("timers")
+	if TM and TM.enabled then TM:Anchor() end
+end
+
+function CF:Down()
+	if not self.up then return end
+	self.up = false
+	A:UnregisterTicker(self)
+	for _, e in ipairs(CAST_EVENTS) do A:UnregisterEvent(self, e) end
+	for _, e in ipairs(OWN_EVENTS) do A:UnregisterEvent(self, e) end
+	for _, b in pairs(self.clicks) do Watch(b, nil) end
+	for _, f in pairs(self.casts) do CastStop(f) end
+	A.Fader:Unregister(self.core)
+	A.Movers:Unregister("combatfocus")
+	self.core:Hide()
+	for _, name in ipairs(STANDS_IN_FOR) do A:ReleaseModule(name, BY) end
+	-- After the unit frames, whose spine the swing goes back to.
+	local SW = A:GetModule("swing")
+	if SW then SW:Adopt(nil) end
+	-- Lattice's own party frames are switched off: Blizzard's go back.
+	local PF = A:GetModule("partyframes")
+	if PF and not PF.enabled then PF:ShowBlizzard() end
+	self:MoveTimers()
+end
+
+--- Put the screen where the setting says. Secure frames change hands here,
+--  so in a fight it waits for the end of it.
+local waiter = {}
+function CF:Apply()
+	if InCombatLockdown() then
+		A:RegisterEvent(waiter, "PLAYER_REGEN_ENABLED", function()
+			A:UnregisterEvent(waiter, "PLAYER_REGEN_ENABLED")
+			CF:Apply()
+		end)
+		return
+	end
+	if self:Wanted() then self:Up() else self:Down() end
+end
+
+--- Before any module comes up: at login the frames this stands in for are
+--  held rather than built and put away.
+function CF:OnInitialize()
+	local c = cfg()
+	if c.enabled == false then return end
+	if c.show == "always" or (c.show == "party" and Grouped() and not InRaid()) then
+		for _, name in ipairs(STANDS_IN_FOR) do A.modules[name].heldBy = BY end
+	end
+end
+
+function CF:OnEnable()
+	A:RegisterEvent(self, "GROUP_ROSTER_UPDATE", function() CF:Apply() end)
+	A:RegisterEvent(self, "PLAYER_ENTERING_WORLD", function()
+		CF:Apply()
+		if CF.up then CF:HideBlizzard() end
+	end)
+	self:Apply()
+end
+
+function CF:OnDisable() self:Apply() end
+
+function CF:OnConfigChanged()
+	self:Apply()
+	if self.up then self.glass:SetShadow(A.db.profile.glass.shadow) end
+end
+
+function CF:OnSkinChanged()
+	if not self.up then return end
+	self.edged = nil
+	self:Refresh()
+end

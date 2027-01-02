@@ -2697,8 +2697,13 @@ local function resolveVisibility(frame, values)
 		-- driver (Main.lua:1822), which ships for Classic.
 		local known = { pet = true, nopet = true, ["group:raid"] = true }
 		if _G.__flavour == "camelot" then known.extrabar, known.canexitvehicle = true, true end
-		if cond and not known[cond] then fail("unknown macro option in a driver: " .. cond) end
+		-- combat, and whether a unit is there: stock macro options on both.
+		known.combat = true
+		local there = cond and cond:match("^@(%w+),exists$")
+		if cond and not known[cond] and not there then fail("unknown macro option in a driver: " .. cond) end
 		local hit = (cond == nil)
+			or (cond == "combat" and InCombatLockdown())
+			or (there and UnitExists(there))
 			or (cond == "pet" and UnitExists("pet"))
 			or (cond == "nopet" and not UnitExists("pet"))
 			or (cond == "group:raid" and IsInRaid())
@@ -8648,6 +8653,7 @@ local FILES = {
 	"Modules/Conveniences.lua",
 	"Modules/Threat.lua",
 	"Modules/Timers.lua",
+	"Modules/CombatFocus.lua",
 	"Modules/Zen.lua",
 	"Modules/Toolbox.lua",
 	"Modules/Onboard.lua",
@@ -42695,6 +42701,252 @@ do
 		"LatticeTestEMPark", "LatticeTestEMParked", "LatticeTestEMFree" }) do _G[n] = nil end
 	A.parking[park] = nil
 end
+
+section("combat focus: one block in place of the frames, and the frames back", function()
+	local tick_ = tick
+	local CF, UF = A:GetModule("combatfocus"), A:GetModule("unitframes")
+	local PF, TH = A:GetModule("partyframes"), A:GetModule("threat")
+	local camelot = _G.__flavour == "camelot"
+	local c = A.Config:Module("combatfocus")
+	local U = _G.__units
+	local was = { group = _G.__inGroup, combat = U.player.inCombat, tcombat = U.target.inCombat,
+		target = U.target, class = U.player.classToken, pet = U.pet.exists, threatOn = TH.enabled,
+		book = _G.__spellbook, base = _G.GetSpellBaseCooldown, threat = _G.__threat }
+	if not TH.enabled then A:SetModuleEnabled("threat", true) end
+	A:SetModuleEnabled("unitframes", true)
+	A:SetModuleEnabled("partyframes", true)
+	local function tick(n) for _ = 1, n or 1 do tick_(0.11) end end
+	local function raised(what)
+		check(CF.lastError == nil, what .. ": nothing threw (" .. tostring(CF.lastError) .. ")")
+		CF.lastError = nil
+	end
+	local function set(show) c.show = show; CF:OnConfigChanged() end
+
+	check(c.show == "off" and not CF.up and CF.core == nil,
+		"it ships off, and off it has built nothing: the frames Lattice has always had")
+
+	-- A spellbook with one cooldown worth a slot, one too short and one with none.
+	_G.__spells[901] = { "Hammer of Justice", false }
+	_G.__spells[902] = { "Judgement", false }
+	_G.__spells[903] = { "Shield Wall", false }
+	_G.__spellbook = { 901, 902, 903, 133 }
+	_G.GetSpellBaseCooldown = function(id)
+		return ({ [901] = 60000, [902] = 8000, [903] = 1800000 })[id] or 0, 1500
+	end
+
+	-- ON IN A PARTY --------------------------------------------------------
+	_G.__inGroup = false
+	U.pet.exists = false
+	set("party")
+	check(not CF.up and UF.enabled, "on in party, and alone: the usual frames stay")
+	_G.__inGroup = true
+	fire("GROUP_ROSTER_UPDATE")
+	check(CF.up and CF.core:IsShown(), "joining a party brings the block up")
+	check(not UF.enabled and not PF.enabled and not A:GetModule("auras").enabled
+		and not A:GetModule("resources").enabled, "and puts away what it stands in for")
+	local M = A.db.profile.modules
+	check(M.unitframes.enabled ~= false and M.partyframes.enabled ~= false
+		and M.auras.enabled ~= false, "without touching the player's settings for them")
+	check(A.banished[PlayerFrame] and A.banished[PartyFrame],
+		"and Blizzard's own frames do not come back in the gap")
+	check(A.Movers.registry.combatfocus ~= nil and A.Movers.registry.player == nil,
+		"the block is the thing you drag now")
+	local TM = A:GetModule("timers")
+	fire("MIRROR_TIMER_START", "BREATH", 60000, 60000, -1, 0, "Breath")
+	local _, breathOn = TM.holder:GetPoint(1)
+	check(breathOn == CF.glass and TM.holder:IsShown() and TM.lanes[1]:IsShown(),
+		"underwater, the breath bar stands over the block")
+	_G.__enchants = { mh = { 42000, 30 }, oh = { 1800000, 0 } }
+	CF:UpdateEnchants()
+	local mh, oh = CF.enchants[1], CF.enchants[2]
+	check(mh:IsShown() and oh:IsShown() and mh.slot == 16 and oh.slot == 17
+		and mh.timer:GetText() == "42" and mh.stack:GetText() == "30"
+		and oh.timer:GetText() == "",
+		"a poison on each weapon: two icons, and a count only in the last minute")
+	_G.__enchants = { oh = { 1800000, 0 } }
+	CF:UpdateEnchants()
+	check(not mh:IsShown() and oh:IsShown(), "one runs out, and only that one goes")
+	_G.__enchants = {}
+	CF:UpdateEnchants()
+	check(not oh:IsShown(), "and none left shows none")
+	A:SetModuleEnabled("unitframes", true)
+	check(not UF.enabled, "a held module's own switch does not bring it up underneath")
+	local plainRaid = IsInRaid
+	IsInRaid = function() return true end
+	fire("GROUP_ROSTER_UPDATE")
+	check(not CF.up and UF.enabled and PF.enabled, "a raid is not a party: the usual frames")
+	IsInRaid = plainRaid
+
+	-- NOT IN A FIGHT -------------------------------------------------------
+	_G.__inCombat = true
+	fire("GROUP_ROSTER_UPDATE")
+	check(not CF.up, "a swap asked for in a fight waits")
+	_G.__inCombat = false
+	fire("PLAYER_REGEN_ENABLED")
+	check(CF.up, "and happens when it ends")
+
+	-- THE THREAT LIST ------------------------------------------------------
+	c.role = "damage"
+	U.target = { exists = true, name = "Greater Duskbat", level = 20, isPlayer = false,
+		creature = "Beast", hp = 500, hpMax = 1000, power = 10, powerMax = 100,
+		powerType = 0, powerToken = "MANA", reaction = 2, inCombat = true }
+	fire("PLAYER_TARGET_CHANGED")
+	CF:Layout()
+	check(CF.mode == "list" and CF.list:IsShown() and not CF.heal:IsShown(), "damage sees the list")
+	check(CF.mobHealth.name:GetText() == "Greater Duskbat", "the mob is named on its bar")
+	check(CF.pill:IsShown() and CF.pill.name:GetText():find("^on "), "and who it is on, beside it")
+	local function rowAt(i)
+		for unit, r in pairs(CF.rows) do
+			if r:IsShown() and r.y == 20 + (i - 1) * 24 then return unit end
+		end
+	end
+	check(rowAt(1) == "player" and rowAt(2) == "party1", "at rest the rows keep their places")
+	check(CF.clicks.party1:IsShown() and CF.clicks.party1:GetAttribute("unit") == "party1",
+		"and can be clicked there")
+	U.player.inCombat, _G.__inCombat = true, true
+	_G.__resolveStateDrivers()
+	wipe(_G.__threat)
+	_G.__threat[UnitGUID("target")] = {
+		player = { false, 1, 91, 100, 910 }, party1 = { true, 3, 100, 100, 1000 },
+		party2 = { false, 0, 52, 57, 520 },
+	}
+	tick(8)
+	raised("a fight, ten ticks a second")
+	check(rowAt(1) == "party1" and rowAt(2) == "player" and rowAt(3) == "party2",
+		"in a fight they sort by threat: " .. tostring(CF.arranged))
+	check(CF.rows.player.threat.value:GetText() == "91%", "with the number")
+	check(not CF.clicks.party1:IsShown(),
+		"and a row that can move cannot be clicked, so nobody is targeted by mistake")
+	check(CF.state ~= nil and CF.warnRow == "player" and CF.rows.player.threat.outline:IsShown(),
+		"about to pull: the block's edge and your row say so")
+	_G.__threat[UnitGUID("target")].player = { true, 3, 100, 100, 1200 }
+	_G.__threat[UnitGUID("target")].party1 = { false, 1, 84, 92, 1000 }
+	tick(8)
+	check(CF.wrongRow == "player" and rowAt(1) == "player", "pulled: your row goes to the top, red")
+	check(CF.rows.party1.y == 44, "and the tank is next")
+	if camelot then
+		_G.__threatRestricted = true
+		tick(8)
+		raised("threat kept secret")
+		check(rowAt(1) ~= nil and CF.threatSecret, "secret threat: the rows stand, unsorted")
+		_G.__threatRestricted = false
+	end
+
+	-- CASTS ----------------------------------------------------------------
+	local now = GetTime() * 1000
+	_G.__nativeCasts.target = { name = "Shadow Bolt", startTime = now, endTime = now + 3000 }
+	fire("UNIT_SPELLCAST_START", "target")
+	check(CF.casts.target:IsShown() and CF.casts.target.name:GetText() == "Shadow Bolt"
+		and CF.casts.target.value:IsShown(), "the mob's cast, with INTERRUPT on it")
+	_G.__nativeCasts.target = nil
+	fire("UNIT_SPELLCAST_STOP", "target")
+	check(not CF.casts.target:IsShown(), "and gone when it stops")
+	if camelot then
+		_G.__nativeCasts.target = { name = "Shadow Bolt", restricted = true, noDuration = true }
+		fire("UNIT_SPELLCAST_START", "target")
+		raised("a cast with every time secret")
+		check(CF.casts.target:IsShown(), "still shows its name")
+		_G.__nativeCasts.target = nil
+		fire("UNIT_SPELLCAST_STOP", "target")
+	end
+
+	-- COOLDOWNS ------------------------------------------------------------
+	check(CF.cdCount == 2, "two cooldowns of ten seconds or more, and not the short one ("
+		.. tostring(CF.cdCount) .. ")")
+	c.cooldowns["Shield Wall"] = false
+	_G.__inCombat, U.player.inCombat = false, false
+	_G.__resolveStateDrivers()
+	CF:OnConfigChanged()
+	check(CF.cdCount == 1 and #CF:CooldownSpells(true) == 2,
+		"one switched off leaves the row and stays on the settings page")
+	c.cooldowns["Shield Wall"] = nil
+
+	-- AURAS ----------------------------------------------------------------
+	if camelot then
+		local ok = true
+		for _, r in ipairs(CF.auraRows) do
+			if not r.container or r.container.__unit ~= r.unit then ok = false end
+		end
+		check(ok and CF.initError == nil, "every aura row is the client's to fill ("
+			.. tostring(CF.initError) .. ")")
+		local short
+		for _, r in ipairs(CF.auraRows) do
+			if r.container.__groups.short then short = r.container.__groups.short end
+		end
+		check(short and short.opts.candidateFilters.maxDuration == 60,
+			"big icons are buffs of a minute or less")
+		check(CF.small.container.__groups.rest.buttons[1]:GetWidth() == 17
+			and short.buttons[1]:GetWidth() == 24, "each group's buttons at their own size")
+	else
+		local saved = _G.__auras.player.HELPFUL
+		_G.__auras.player.HELPFUL = {
+			{ "Seal", 1, 0, nil, 30, GetTime() + 20, "player", true },
+			{ "Might", 2, 0, nil, 300, GetTime() + 200, "player", true },
+		}
+		fire("UNIT_AURA", "player")
+		check(CF.small.count == 1, "the half-minute seal is not in the small row")
+		_G.__auras.player.HELPFUL = saved
+	end
+
+	-- THE HEALER'S BOXES ---------------------------------------------------
+	c.role = "healer"
+	tick(6)
+	raised("the healer's layout")
+	check(CF.mode == "boxes" and CF.heal:IsShown() and not CF.list:IsShown(),
+		"a healer sees the party in boxes")
+	local b = CF.boxes.party2
+	check(b:IsShown() and b.at and CF.clicks.party2:IsShown()
+		and _G.__unitWatched[CF.clicks.party2], "each one to click, in a fight too")
+	_G.__inCombat = true
+	local at = b.at
+	c.role = "damage"
+	tick(6)
+	check(CF.mode == "boxes" and b.at == at, "and nothing changes place in a fight")
+	_G.__inCombat = false
+
+	-- ON YOUR OWN ----------------------------------------------------------
+	set("always")
+	_G.__inGroup = false
+	local others = {}
+	for i = 1, 4 do others[i] = U["party" .. i].exists; U["party" .. i].exists = false end
+	fire("GROUP_ROSTER_UPDATE")
+	tick(6)
+	check(CF.up and CF.mode == "solo" and CF.core:GetWidth() < 460,
+		"always on, alone: the left half and the cooldowns (" .. tostring(CF.core:GetWidth()) .. ")")
+	U.target.exists = false
+	fire("PLAYER_TARGET_CHANGED")
+	check(not CF.mob:IsShown() and CF.glass:GetHeight() == 115 and CF.core:GetHeight() == 203,
+		"nothing targeted: the glass shortens, the frame under the buttons does not")
+	U.pet.exists = true
+	tick(6)
+	check(CF.mode == "list" and CF:Tank() == "pet", "with a pet, the list, and the pet is the tank")
+	raised("on your own")
+
+	-- AND BACK -------------------------------------------------------------
+	set("off")
+	check(not CF.up and not CF.core:IsShown() and UF.enabled and PF.enabled
+		and A:GetModule("auras").enabled, "off: every frame it stood in for is back")
+	check(not _G.__unitWatched[CF.clicks.player] and not CF.clicks.player:IsShown(),
+		"and no invisible button is left behind")
+	check(A.Movers.registry.player ~= nil and A.Movers.registry.combatfocus == nil,
+		"and the movers are theirs again")
+	_, breathOn = TM.holder:GetPoint(1)
+	check(breathOn == UF.player, "and the breath bar is back on your own frame")
+	fire("MIRROR_TIMER_STOP", "BREATH")
+	local SW = A:GetModule("swing")
+	check(SW.adopted == nil and (not camelot or not SW.enabled or SW.host ~= CF.swingHost),
+		"and the swing is on the spine again")
+
+	for i = 1, 4 do U["party" .. i].exists = others[i] end
+	U.target, U.pet.exists, _G.__inGroup = was.target, was.pet, was.group
+	U.player.inCombat, U.target.inCombat = was.combat, was.tcombat
+	_G.__spellbook, _G.GetSpellBaseCooldown = was.book, was.base
+	wipe(_G.__threat)
+	c.role = "auto"
+	if not was.threatOn then A:SetModuleEnabled("threat", false) end
+	fire("PLAYER_TARGET_CHANGED")
+	fire("GROUP_ROSTER_UPDATE")
+end)
 
 print("== no pcall answered past the client's stack ==")
 do

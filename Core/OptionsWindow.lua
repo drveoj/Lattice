@@ -74,7 +74,8 @@ end
 -- ---------------------------------------------------------------------------
 
 OW.PAGES = {
-	{ key = "unitframes", form = "pill", module = "unitframes", groups = { "unitframes" },
+	{ key = "unitframes", form = "pill", module = "unitframes",
+		groups = { "unitframes", "combatfocus" },
 		title = L.options.map.unitframes.title, desc = L.options.map.unitframes.desc,
 		unlock = A.isCamelot and { "player", "target", "pet", "targettarget", "focus" }
 			or { "player", "target", "pet", "targettarget" }, preview = true },

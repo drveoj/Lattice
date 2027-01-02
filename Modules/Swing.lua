@@ -67,6 +67,7 @@ end
 --- The label row: each shown line's name and countdown, the main hand's
 --  nearest the origin, read in the fill's direction like a cast lane's.
 function SW:Layout()
+	if self.adopted then return self.adopted.layout() end
 	if not self.label then return end
 	local fromRight = self.main.fromRight
 	local origin = fromRight and "RIGHT" or "LEFT"
@@ -104,6 +105,7 @@ local function SetTime(bar, secs)
 end
 
 local function Face(bar)
+	if bar.plain then return end
 	local UF = A:GetModule("unitframes")
 	local fromRight = UF and UF.spine and UF.spine.playerRight or false
 	if bar.fromRight ~= fromRight then
@@ -117,6 +119,7 @@ end
 --- A landed swing's full line fades out under the next one, so it doesn't
 --  just vanish. Its own frame: the next swing's timing is untouched.
 local function Land(bar)
+	if bar.plain then return end
 	local ghost = bar.ghost
 	Face(ghost)
 	W.StopFade(ghost)
@@ -153,8 +156,10 @@ local function Stop(bar)
 	bar.mirror = nil
 	bar:SetScript("OnUpdate", nil)
 	bar:Hide()
-	W.StopFade(bar.ghost)
-	bar.ghost:Hide()
+	if bar.ghost then
+		W.StopFade(bar.ghost)
+		bar.ghost:Hide()
+	end
 	SW:Layout()
 end
 
@@ -210,7 +215,9 @@ end
 function SW:UpdateShown()
 	if not self.host then return end
 	local UF = A:GetModule("unitframes")
-	local casting = UF.cast and UF.cast:IsShown()
+	local casting
+	if self.adopted then casting = self.adopted.casting()
+	else casting = UF.cast and UF.cast:IsShown() end
 	self.host:SetShown(self.on and not casting)
 end
 
@@ -248,7 +255,8 @@ function SW:FillFor(hand)
 		self.last = hand
 		self:UpdateRange()
 		local ranged = (hand == Enum.PlayerSwingType.Ranged)
-		self.main.name:SetText(string.upper(ranged and L.swing.ranged or L.swing.main_hand))
+		if self.adopted then self.adopted.ranged(ranged)
+		else self.main.name:SetText(string.upper(ranged and L.swing.ranged or L.swing.main_hand)) end
 	end
 	return self.main
 end
@@ -363,8 +371,10 @@ function SW:SetOn(on)
 	if on == (self.on or false) then return true end
 	if on then
 		local UF = A:GetModule("unitframes")
-		if not (UF and UF.spine) then return false end
-		if not self.host then self:Build(UF.spine) end
+		if not self.adopted then
+			if not (UF and UF.spine) then return false end
+			if not self.host then self:Build(UF.spine) end
+		end
 		self.on = true
 		self:UpdateShown()
 		A:RegisterEvent(self, "PLAYER_SWING", function(_, _, dur, hand) SW:OnSwing(dur, hand) end)
@@ -394,6 +404,27 @@ function SW:SetOn(on)
 		self:ShowBlizzard()
 	end
 	return true
+end
+
+--- Draw on somebody else's bars instead of the spine's: Combat Focus has a
+--  place for the swing and no spine. `a` is { host, main, off, layout(),
+--  casting(), ranged(isRanged) }, its two bars marked `plain`; nil hands the
+--  swing back to the spine. The timing, and the copying of a secret swing,
+--  stay here.
+function SW:Adopt(a)
+	self:SetOn(false)
+	if a then
+		if not self.adopted then
+			self.spined = { host = self.host, main = self.main, off = self.off, pair = self.pair }
+		end
+		self.host, self.main, self.off, self.pair = a.host, a.main, a.off, { a.main, a.off }
+	elseif self.adopted then
+		local s = self.spined or {}
+		self.host, self.main, self.off, self.pair = s.host, s.main, s.off, s.pair
+		self.spined = nil
+	end
+	self.adopted, self.last = a, nil
+	if self.enabled then self:OnEnable() end
 end
 
 function SW:OnEnable()

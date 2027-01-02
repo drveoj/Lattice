@@ -1156,6 +1156,7 @@ local function EnableModule(name, module)
 	if module.enabled then return end
 	local cfg = A.db and A.db.profile.modules[name]
 	if cfg and cfg.enabled == false then return end
+	if module.heldBy then return end
 	module.enabled = true
 	module.lastError = nil
 	if module.OnEnable then
@@ -1188,6 +1189,25 @@ function A:SetModuleEnabled(name, on)
 	A.db.profile.modules[name] = A.db.profile.modules[name] or {}
 	A.db.profile.modules[name].enabled = on and true or false
 	if on then EnableModule(name, m) else DisableModule(name, m) end
+end
+
+--- Keep a module down while something stands in for it, WITHOUT touching the
+--  player's own setting for it: Combat Focus does the job of the unit frames,
+--  party frames, aura trays and resource tray while it is up, and hands the
+--  screen back to exactly what was there when it goes. A held module does not
+--  come up at login or by its switch; the switch is remembered for after.
+function A:HoldModule(name, by)
+	local m = A.modules[name]
+	if not m then return end
+	m.heldBy = by
+	DisableModule(name, m)
+end
+
+function A:ReleaseModule(name, by)
+	local m = A.modules[name]
+	if not m or m.heldBy ~= by then return end
+	m.heldBy = nil
+	EnableModule(name, m)
 end
 
 --- Push a config/skin change through every live module.

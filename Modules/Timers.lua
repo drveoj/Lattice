@@ -36,6 +36,7 @@ local LANE_W    = 170   -- the handoff's lane length
 local LANE_H    = 4     -- the lane's own stroke
 local STACK     = 8     -- between two lanes
 local LABEL_GAP = 3     -- from a lane to its label
+local BLOCK_SCALE, BLOCK_GAP = 1.5, 18   -- over the Combat Focus block
 local PULSE_AT  = 10    -- seconds left before the lane starts to pulse
 local PULSE_T   = 1.2   -- latticePulse period for a mirror lane
 
@@ -152,7 +153,15 @@ function TM:Anchor()
 	h:SetScale(A.db.profile.scale)
 	h:ClearAllPoints()
 	local cap = Capsule()
-	if cap then
+	local CF = A:GetModule("combatfocus")
+	if CF and CF.up then
+		-- Combat Focus has no capsule to hang off, and breath is as urgent
+		-- with it up (Joe, 2027-01-02: "if fighting underwater, kinda important
+		-- to have visible somewhere"). Just over the block, and bigger: it is
+		-- on its own there. By the glass, which drops when nothing is targeted.
+		h:SetScale(A.db.profile.scale * BLOCK_SCALE)
+		h:SetPoint("BOTTOM", CF.glass, "TOP", 0, BLOCK_GAP)
+	elseif cap then
 		h:SetPoint("TOPRIGHT", cap, "LEFT", 0, LANE_H / 2)
 	else
 		h:SetPoint("TOP", UIParent, "TOP", 0, -140)

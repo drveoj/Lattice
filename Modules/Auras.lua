@@ -1000,6 +1000,9 @@ function Aur:BuildEnchants()
 	return E
 end
 
+-- For Combat Focus, which shows the same two squares in its own row.
+Aur.ReadEnchants, Aur.EnchantEnter = ReadEnchants, EnchantEnter
+
 --- Hang the row off the far end of the player capsule, level with the buffs,
 --  and decide whether it is on: with the player's buffs, and only while
 --  Blizzard's enchant frame is the one hidden - with it up, ours would be the

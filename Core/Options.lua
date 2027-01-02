@@ -1351,6 +1351,31 @@ local function RaidFramesGroup()
 		placement = note(A.F(L.options.raid_frames.placement, A.Hi("/lattice unlock"))),
 	})
 end
+--- Combat Focus: when it shows, who it is for, and what is on its cooldown
+--  row - one switch per spell this character has.
+local function CombatFocusGroup()
+	local function at(k) return { "modules", "combatfocus", k } end
+	local args = {
+		show = choice(L.options.combat_focus.show.name, L.options.combat_focus.show.desc, at("show"), {
+			off = L.options.combat_focus.show.off, always = L.options.combat_focus.show.always, party = L.options.combat_focus.show.party,
+		}),
+		role = choice(L.options.combat_focus.role.name, L.options.combat_focus.role.desc, at("role"), {
+			auto = L.options.combat_focus.role.auto, tank = L.options.combat_focus.role.tank,
+			damage = L.options.combat_focus.role.damage, healer = L.options.combat_focus.role.healer,
+		}),
+		scale = range(L.options.combat_focus.scale, nil, at("scale"), 0.7, 1.5, 0.05, { percent = true }),
+		placement = note(A.F(L.options.combat_focus.placement, A.Hi("/lattice unlock"))),
+		cooldownHeader = header(L.options.combat_focus.cooldowns),
+		cooldownNote = note(L.options.combat_focus.cooldowns_note),
+	}
+	local CF = A:GetModule("combatfocus")
+	for i, s in ipairs(CF and CF:CooldownSpells(true) or {}) do
+		args["cooldown" .. i] = toggle(s.name, nil,
+			{ "modules", "combatfocus", "cooldowns", s.name }, { defaultTrue = true })
+	end
+	return group(L.options.combat_focus.combat_focus, args)
+end
+
 --- Threat. Three controls and no thresholds: the 70 and the 90 are the
 --  handoff's and are deliberately not a setting - a player who moves them is a
 --  player whose ring means something different from everybody else's.
@@ -1375,7 +1400,7 @@ local function ThreatGroup()
 	})
 end
 local PAGE_ORDER = {
-	general = 1, skins = 1.5, unitframes = 2, partyframes = 3, raidframes = 3.5, auras = 4, actionbars = 5,
+	general = 1, skins = 1.5, combatfocus = 1.8, unitframes = 2, partyframes = 3, raidframes = 3.5, auras = 4, actionbars = 5,
 	minimap = 6, world = 6.5, quests = 7, mail = 7.1, tracking = 7.2, calendar = 7.3, nifec = 7.4,
 	bags = 8, chat = 9, tooltips = 10,
 	toolbox = 11, fader = 12, zen = 12.5, xpbar = 13, nameplates = 14, ifec = 15,
@@ -1497,6 +1522,7 @@ function Options:Build()
 		args = {
 			general = GeneralGroup(),
 			skins = SkinsGroup(),
+			combatfocus = CombatFocusGroup(),
 			unitframes = UnitFramesGroup(),
 			partyframes = PartyFramesGroup(),
 			raidframes = RaidFramesGroup(),

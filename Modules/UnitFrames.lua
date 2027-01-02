@@ -1312,6 +1312,8 @@ local function CastStart(f, channel)
 end
 
 UF.CastStart, UF.CastStop, UF.CastFlash = CastStart, CastStop, CastFlash
+-- Combat Focus draws its own cast bars by the same two routes.
+UF.Countdown, UF.AlphaByFlag = Countdown, AlphaByFlag
 
 --- A made-up cast on a lane, for the first-run tour's fight: plain numbers on
 --  our own tick, nothing asked of the client. `which` is "player" or "target".
