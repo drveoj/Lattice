@@ -43054,18 +43054,18 @@ section("combat focus: one block in place of the frames, and the frames back", f
 		local function at(f) local _, _, _, x = f:GetPoint(1) return x, f:GetWidth() end
 		local hx, hw = at(CF.health)
 		local px, pw = at(CF.power)
-		check(px == hx + 10 and (CF.comboOn or pw == hw - 20),
-			"your power bar runs between the health bar's round ends (" .. px .. ", " .. pw .. ")")
+		check(px == hx and (CF.comboOn or pw == hw),
+			"your power bar is as wide as the health bar over it (" .. px .. ", " .. pw .. ")")
 		local mx, mw = at(CF.mobHealth)
 		local qx, qw = at(CF.mobPower)
-		check(qx == mx + 10 and qw == mw - 20, "and the target's under its own")
+		check(qx == mx and qw == mw, "and the target's as wide as its own")
 		local tt = units.targettarget
 		for _, on in ipairs({ false, true, false }) do
 			units.targettarget = { exists = on, name = "Somebody", health = 1, healthMax = 1 }
 			CF:UpdateMob()
 			local _, w = at(CF.mobHealth)
 			local _, p = at(CF.mobPower)
-			check(w == (on and 228 or hw) and p == w - 20 and CF.pill:IsShown() == on,
+			check(w == (on and 228 or hw) and p == w and CF.pill:IsShown() == on,
 				on and "the mob has a target: its bar makes room for the name"
 					or "the mob has none: its bar is as wide as yours")
 		end

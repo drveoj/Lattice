@@ -52,13 +52,8 @@ local HOME_Y = 190          -- above the bottom of the screen, at the rest's sca
 local SOLO_W   = 344
 local LEFT_X, LEFT_W   = 12, 320
 local RIGHT_X, RIGHT_W = 352, 316
--- A bar under a health bar starts where that one's round end straightens, and
--- stops where the other begins: as wide, its own small ends stuck out past the
--- curve (Joe, 2027-01-02). Half the health bar's height.
-local IN = 10
-local UNDER_X, UNDER_W = LEFT_X + IN, LEFT_W - IN * 2
 local MOB_W = 228              -- the target's health with its own target beside it
-local COMBO_W = 198            -- the power bar with combo points beside it
+local COMBO_W = 208            -- the power bar with combo points beside it
 local RULE_X   = 341
 local SHORT    = 60            -- a buff this long or less is a big one
 local COOLDOWN_MIN = 10        -- seconds: what counts as a cooldown worth a slot
@@ -857,14 +852,14 @@ function CF:SizeMob(beside)
 	local w = beside and MOB_W or LEFT_W
 	self.mobHealth:SetWidth(w)
 	self.mobHealth.name:SetWidth(w - 14)
-	self.mobPower:SetWidth(w - IN * 2)
+	self.mobPower:SetWidth(w)
 end
 
 function CF:PlaceMob(g)
 	local m = self.mob
 	At(self.mobHealth, m, LEFT_X, g.mob)
 	At(self.pill, m, 246, g.mob, 86, 20)
-	At(self.mobPower, m, UNDER_X, g.mob + 22)
+	At(self.mobPower, m, LEFT_X, g.mob + 22)
 	self.mobBuffs:Place(LEFT_X, g.auras)
 	self.mobDebuffs:Place(LEFT_X + LEFT_W, g.auras)
 	At(self.casts.target, m, LEFT_X, g.cast, LEFT_W, 18)
@@ -931,22 +926,22 @@ function CF:BuildSelf(host)
 
 	self.health = At(NamedBar(host, LEFT_W, 20, 13), host, LEFT_X, 145, LEFT_W, 20)
 	self.health.bar:AddAbsorb(false)
-	self.power = At(NamedBar(host, UNDER_W, 13, 10), host, UNDER_X, 167, UNDER_W, 13)
+	self.power = At(NamedBar(host, LEFT_W, 13, 10), host, LEFT_X, 167, LEFT_W, 13)
 	self.combo = {}
 	for i = 1, 5 do
 		local d = W.Diamond(self.health.top, 13)
-		d.fill:SetPoint("CENTER", host, "TOPLEFT", LEFT_X + 219 + (i - 1) * 21, -173.5)
+		d.fill:SetPoint("CENTER", host, "TOPLEFT", LEFT_X + 228 + (i - 1) * 21, -173.5)
 		self.combo[i] = d
 	end
 
 	-- The swing, or the cast that takes its place.
-	local under = At(NamedBar(host, UNDER_W, 13), host, UNDER_X, 182, UNDER_W, 13)
+	local under = At(NamedBar(host, LEFT_W, 13), host, LEFT_X, 182, LEFT_W, 13)
 	self.swingTrack = under
 	local sw = CreateFrame("Frame", nil, host)
-	At(sw, host, UNDER_X, 182, UNDER_W, 13)
+	At(sw, host, LEFT_X, 182, LEFT_W, 13)
 	self.swingHost = sw
 	local function hand(label)
-		local f = NamedBar(sw, UNDER_W, 13, 10)
+		local f = NamedBar(sw, LEFT_W, 13, 10)
 		f.track:Hide()
 		f.bar:SetColors(SWING)
 		f.name:SetText(label)
@@ -956,7 +951,7 @@ function CF:BuildSelf(host)
 		return f
 	end
 	self.mainHand, self.offHand = hand(L.combat_focus.main_hand), hand(L.combat_focus.off_hand)
-	self.casts.player = At(CastBar(host, "player", UNDER_W, 13, CAST), host, UNDER_X, 182, UNDER_W, 13)
+	self.casts.player = At(CastBar(host, "player", LEFT_W, 13, CAST), host, LEFT_X, 182, LEFT_W, 13)
 end
 
 --- What is on each weapon. Nothing fires when one runs out, so it is asked.
@@ -1005,7 +1000,7 @@ function CF:LayoutSwing()
 	local two = (OffhandHasWeapon and OffhandHasWeapon()) and true or false
 	if self.twoHands ~= two then
 		self.twoHands = two
-		local w = two and (UNDER_W - 6) / 2 or UNDER_W
+		local w = two and (LEFT_W - 6) / 2 or LEFT_W
 		At(self.mainHand, self.swingHost, 0, 0, w, 13)
 		At(self.offHand, self.swingHost, w + 6, 0, w, 13)
 		self.offHand:SetShown(two)
@@ -1032,7 +1027,7 @@ function CF:BuildRow(host, unit)
 	r.shield:Hide()
 	if unit ~= "player" then
 		r.health = At(NamedBar(r, 66, 13), r, 150, 0, 66, 13)
-		r.power = At(W.CreateBar(r, { height = 4, smooth = false, caps = true }), r, 156, 14, 54, 4)
+		r.power = At(W.CreateBar(r, { height = 4, smooth = false, caps = true }), r, 150, 14, 66, 4)
 		AuraRow(r, { unit = unit, right = false, groups = {
 			{ key = "yours", filter = "HARMFUL|RAID", size = 19, max = 4, typed = true, test = Yours },
 			{ key = "others", filter = "HARMFUL|!RAID", size = 19, max = 4, typed = true } } })
@@ -1903,7 +1898,7 @@ function CF:UpdateSelf()
 	if self.comboOn ~= combo then
 		self.comboOn = combo
 		self.comboAt = nil
-		p:SetWidth(combo and COMBO_W or UNDER_W)
+		p:SetWidth(combo and COMBO_W or LEFT_W)
 		for _, d in ipairs(self.combo) do
 			d.fill:SetShown(combo)
 			d.rim:SetShown(combo)
@@ -1986,8 +1981,8 @@ local function BuildSample(strip)
 	local me = CreateFrame("Frame", nil, art)
 	p.me = me
 	p.health = At(NamedBar(me, LEFT_W, 20, 13), me, LEFT_X, 145, LEFT_W, 20)
-	p.power = At(NamedBar(me, UNDER_W, 13, 10), me, UNDER_X, 167, UNDER_W, 13)
-	p.cast = At(NamedBar(me, UNDER_W, 13), me, UNDER_X, 182, UNDER_W, 13)
+	p.power = At(NamedBar(me, LEFT_W, 13, 10), me, LEFT_X, 167, LEFT_W, 13)
+	p.cast = At(NamedBar(me, LEFT_W, 13), me, LEFT_X, 182, LEFT_W, 13)
 	SampleBar(p.cast.bar, 0.55, CAST)
 	local x = LEFT_X
 	for _, b in ipairs(SAMPLE_BUFFS) do
@@ -2028,7 +2023,7 @@ local function BuildSample(strip)
 		At(r, p.list, RIGHT_X, 20 + (i - 1) * 24, RIGHT_W, 20)
 		r.threat = At(NamedBar(r, 140, 18, 12), r, 0, 0, 140, 18)
 		r.health = At(NamedBar(r, 66, 13), r, 150, 0, 66, 13)
-		r.power = At(W.CreateBar(r, { height = 4, smooth = false, caps = true }), r, 156, 14, 54, 4)
+		r.power = At(W.CreateBar(r, { height = 4, smooth = false, caps = true }), r, 150, 14, 66, 4)
 		r.debuff = At(SampleIcon(r, "Spell_Shadow_ShadowWordPain", 19, PURPLE), r, 224, 0)
 		p.rows[i] = r
 	end
@@ -2088,7 +2083,7 @@ function CF:PaintPreview(strip, x, y, w, h)
 	At(p.me, p.art, 0, g.self + g.tall - SELF_END, FULL_W, FULL_H)
 	At(p.mob, p.art, LEFT_X, g.mob, MOB_W, 20)
 	At(p.pill, p.art, 246, g.mob, 86, 20)
-	At(p.mobPower, p.art, UNDER_X, g.mob + 22, MOB_W - IN * 2, 4)
+	At(p.mobPower, p.art, LEFT_X, g.mob + 22, MOB_W, 4)
 	At(p.mobBuff, p.art, LEFT_X, g.auras - 18)
 	At(p.mobDebuff, p.art, LEFT_X + LEFT_W - 24, g.auras - 24)
 	At(p.mobCast, p.art, LEFT_X, g.cast, LEFT_W, 18)
