@@ -88,6 +88,8 @@ Media.texture = {
 	flat        = TEX .. "Bar-Flat",
 	barGlow     = TEX .. "Bar-Glow",
 	barMask     = TEX .. "Bar-Mask",
+	barCapLeft  = TEX .. "Bar-Cap-Left",     -- one end each, for a bar of any shape
+	barCapRight = TEX .. "Bar-Cap-Right",
 	-- A raid cell's health fill, rounded as its cell is: one per density, by
 	-- the cell's width, each drawn at that fill's own proportions.
 	cellMask    = {

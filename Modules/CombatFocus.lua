@@ -48,6 +48,7 @@ local ICONS, SELF_END = 141, 195
 -- The one line over your bars: buffs to the left of it, debuffs to the right.
 local BUFF_W, DEBUFF_W = 200, 111
 local LINE_GAP = 3
+local HOME_Y = 190          -- above the bottom of the screen, at the rest's scale
 local SOLO_W   = 344
 local LEFT_X, LEFT_W   = 12, 320
 local RIGHT_X, RIGHT_W = 352, 316
@@ -98,13 +99,13 @@ local function NamedBar(parent, w, h, size, square)
 		t:SetPoint("TOPLEFT", f, "TOPLEFT", -out, out)
 		t:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", out, -out)
 		t:SetVertexColor(c[1], c[2], c[3], c[4])
-		if not square then W.AddMask(t, f, Media.texture.barMask, t) end
+		if not square then W.AddCaps(f, h + out * 2, t, t) end
 		return t
 	end
 	f.outline = plate(-3, 2, WHITE)
 	f.outline:Hide()
 	f.track = plate(-2, 0, { 0.13, 0.12, 0.15, 1 })
-	local bar = W.CreateBar(f, { height = h, smooth = false, rounded = not square })
+	local bar = W.CreateBar(f, { height = h, smooth = false, rounded = false, caps = not square })
 	bar:SetAllPoints(f)
 	bar:SetValue(0)
 	f.bar = bar
@@ -752,7 +753,7 @@ function CF:BuildMob(host)
 	self.pill.name:SetWidth(80)
 	self.pill.bar:SetMinMaxValues(0, 1)
 	self.pill.bar:SetValue(1)
-	self.mobPower = W.CreateBar(m, { height = 4, smooth = false })
+	self.mobPower = W.CreateBar(m, { height = 4, smooth = false, caps = true })
 	self.casts.target = CastBar(m, "target", LEFT_W, 18, GOLD)
 
 	local _, class = UnitClass("player")
@@ -989,7 +990,7 @@ function CF:BuildRow(host, unit)
 	r.shield:Hide()
 	if unit ~= "player" then
 		r.health = At(NamedBar(r, 66, 13), r, 150, 0, 66, 13)
-		r.power = At(W.CreateBar(r, { height = 4, smooth = false }), r, 150, 14, 66, 4)
+		r.power = At(W.CreateBar(r, { height = 4, smooth = false, caps = true }), r, 150, 14, 66, 4)
 		AuraRow(r, { unit = unit, right = false, groups = {
 			{ key = "yours", filter = "HARMFUL|RAID", size = 19, max = 4, typed = true, test = Yours },
 			{ key = "others", filter = "HARMFUL|!RAID", size = 19, max = 4, typed = true } } })
@@ -1008,7 +1009,7 @@ function CF:BuildBox(host, unit)
 	box:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 5)
 	box.bar:AddAbsorb(false)
 	b.box = box
-	b.power = W.CreateBar(b, { height = 3, smooth = false })
+	b.power = W.CreateBar(b, { height = 3, smooth = false, caps = true })
 	b.power:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)
 	b.power:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
 	b.shield = box.top:CreateTexture(nil, "OVERLAY")
@@ -1446,6 +1447,28 @@ function CF:Signature()
 	return s, mode, tank
 end
 
+--- Its own size, and not a share of everything else's. Until it is given one
+--  it is the size of the rest.
+function CF:Size()
+	return cfg().size or A.db.profile.scale or 1
+end
+
+--- Size it, growing and shrinking about where it hangs: a mover keeps its
+--  place in the frame's own units, which have just changed.
+function CF:Resize()
+	local size, was = self:Size(), self.sized
+	self.core:SetScale(size)
+	self.sized = size
+	local entry = A.Movers.registry.combatfocus
+	if not entry or was == size then return end
+	entry.default.y = HOME_Y * (A.db.profile.scale or 1) / size
+	local saved = A.db.profile.anchors.combatfocus
+	if was and saved and saved.x then
+		saved.x, saved.y = saved.x * was / size, saved.y * was / size
+	end
+	A.Movers:Restore("combatfocus")
+end
+
 function CF:Layout()
 	if not self.up then return end
 	self:UpdateEnchants()
@@ -1456,7 +1479,7 @@ function CF:Layout()
 	self.signature, self.mode, self.tank, self.tankNow = sig, mode, tank, tank
 	wipe(classOf)
 	local core = self.core
-	core:SetScale((A.db.profile.scale or 1) * (cfg().scale or 1))
+	self:Resize()
 	local solo = mode == "solo"
 	local past = (self.enchants.count or 0) * 21
 	self.small:Line(BUFF_W - past):Place(LEFT_X + past, ICONS)
@@ -1783,6 +1806,12 @@ function CF:UpdateSelf()
 	FillHealth(h.bar, "player")
 	h.bar:UpdateAbsorb("player")
 
+	-- The swing's track is for a fight. Out of one it is an empty bar.
+	local SW = A:GetModule("swing")
+	local swinging = InCombatLockdown() and SW and SW.on and true or false
+	self.swingTrack:SetShown(swinging)
+	self.swingHost:SetAlpha(swinging and 1 or 0)
+
 	local p = self.power
 	Fill(p.bar, UnitPower("player"), UnitPowerMax("player"))
 	p.bar:SetColors(Palette:PowerColor("player"))
@@ -1948,7 +1977,7 @@ function CF:Up()
 	self:HideBlizzard()
 	self.core:Show()
 	A.Movers:Register("combatfocus", self.core,
-		{ point = "BOTTOM", relPoint = "BOTTOM", x = 0, y = 190 }, L.movers.name.combatfocus)
+		{ point = "BOTTOM", relPoint = "BOTTOM", x = 0, y = HOME_Y }, L.movers.name.combatfocus)
 	A.Fader:Register(self.core, {})
 	A.Fader:Refresh()
 	self:RegisterEvents()

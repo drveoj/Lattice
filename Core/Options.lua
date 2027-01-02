@@ -1367,11 +1367,13 @@ local function CombatFocusGroup()
 		target = choice(L.options.combat_focus.target.name, L.options.combat_focus.target.desc, at("target"), {
 			top = L.options.combat_focus.target.top, bottom = L.options.combat_focus.target.bottom,
 		}),
-		scale = range(L.options.combat_focus.scale, nil, at("scale"), 0.7, 1.5, 0.05, { percent = true }),
+		size = range(L.options.combat_focus.scale.name, L.options.combat_focus.scale.desc, at("size"),
+			0.4, 2, 0.05, { percent = true }),
 		placement = note(A.F(L.options.combat_focus.placement, A.Hi("/lattice unlock"))),
 		cooldownHeader = header(L.options.combat_focus.cooldowns),
 	}
 	local CF = A:GetModule("combatfocus")
+	args.size.get = function() return CF and CF:Size() or 1 end
 	-- Blizzard's tracker where there is one; the list is then not in use, and
 	-- is not on the page.
 	local function tracked()

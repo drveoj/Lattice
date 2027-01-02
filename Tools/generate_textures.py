@@ -919,6 +919,20 @@ def cell_mask(w, h):
     return rgba_lum(1.0, np.clip(np.asarray(lo, dtype=np.float32), 0.0, 1.0))
 
 
+def bar_cap(right=False):
+    """One true round end, for a bar of any shape.
+
+    bar_mask is a whole capsule and keeps its ends round only at its own
+    proportions; Combat Focus has bars from 4:1 to 24:1. This is half a circle,
+    laid at each end half as wide as the bar is tall, and CLAMPED: its inner
+    edge is solid, so the rest of the bar is left alone.
+    """
+    w, h = 64, 128
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    a = _cover(np.hypot(xx + 0.5 - w, yy + 0.5 - h / 2.0) - w)
+    return rgba_lum(1.0, a[:, ::-1] if right else a)
+
+
 def bar_glow():
     """Additive bloom laid over a bar fill (cast bar, xp bar)."""
     size = (128, 32)
@@ -1917,6 +1931,8 @@ ASSETS = {
     "Bar-Smooth": bar_smooth,
     "Bar-Flat": bar_flat,
     "Bar-Mask": bar_mask,
+    "Bar-Cap-Left": bar_cap,
+    "Bar-Cap-Right": lambda: bar_cap(True),
     "Cell-Mask-120": lambda: cell_mask(120, 34),
     "Cell-Mask-112": lambda: cell_mask(112, 30),
     "Cell-Mask-96": lambda: cell_mask(96, 28),

@@ -42773,6 +42773,25 @@ section("combat focus: one block in place of the frames, and the frames back", f
 	check(not oh:IsShown(), "and none left shows none")
 	A:SetModuleEnabled("unitframes", true)
 	check(not UF.enabled, "a held module's own switch does not bring it up underneath")
+	-- ITS OWN SIZE ---------------------------------------------------------
+	do
+		local all, kept = A.db.profile.scale, A.db.profile.anchors.combatfocus
+		check(CF.core:GetScale() == all, "the size of the rest until it is given its own")
+		A.db.profile.anchors.combatfocus = { point = "BOTTOM", relPoint = "BOTTOM", x = 40, y = 100 }
+		c.size = all * 2
+		CF:OnConfigChanged()
+		local now = A.db.profile.anchors.combatfocus
+		check(CF.core:GetScale() == all * 2 and now.x == 20 and now.y == 50,
+			"twice the size, and still in the same place")
+		A.db.profile.scale = all * 0.5
+		CF:OnConfigChanged()
+		check(CF.core:GetScale() == all * 2, "and the rest's size leaves it alone")
+		A.db.profile.scale, c.size = all, false
+		CF:OnConfigChanged()
+		A.db.profile.anchors.combatfocus = kept
+		check(not CF.swingTrack:IsShown(), "out of a fight there is no empty swing bar")
+	end
+
 	local plainRaid = IsInRaid
 	IsInRaid = function() return true end
 	fire("GROUP_ROSTER_UPDATE")
@@ -42814,6 +42833,8 @@ section("combat focus: one block in place of the frames, and the frames back", f
 	}
 	tick(8)
 	raised("a fight, ten ticks a second")
+	check(CF.swingTrack:IsShown() == (A:GetModule("swing").on and true or false),
+		"in a fight the swing has its track, where the client times swings")
 	check(rowAt(1) == "party1" and rowAt(2) == "player" and rowAt(3) == "party2",
 		"in a fight they sort by threat: " .. tostring(CF.arranged))
 	check(CF.rows.player.threat.value:GetText() == "91%", "with the number")

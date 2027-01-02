@@ -125,6 +125,27 @@ end
 
 W.AddMask = AddMask
 
+--- Truly round ends on anything `h` tall, however long it is: a mask for each
+--  end, half as wide as the bar is tall. barMask is one capsule stretched over
+--  the whole bar, so its ends are round on a long thin one and nowhere else.
+--  `regions` all belong to `owner`, and share the two.
+function W.AddCaps(owner, h, anchorTo, ...)
+	if not owner.CreateMaskTexture then return end
+	for _, side in ipairs({ "Left", "Right" }) do
+		local m = owner:CreateMaskTexture()
+		-- CLAMP, where barMask clamps to black: past the cap is the bar.
+		m:SetTexture(Media.texture["barCap" .. side], "CLAMP", "CLAMP")
+		local at = side:upper()
+		m:SetPoint("TOP" .. at, anchorTo, "TOP" .. at, 0, 0)
+		m:SetPoint("BOTTOM" .. at, anchorTo, "BOTTOM" .. at, 0, 0)
+		m:SetWidth(h / 2)
+		for i = 1, select("#", ...) do
+			local region = select(i, ...)
+			if region.AddMaskTexture then region:AddMaskTexture(m) end
+		end
+	end
+end
+
 -- ---------------------------------------------------------------------------
 -- text
 -- ---------------------------------------------------------------------------
@@ -934,6 +955,8 @@ local function AbsorbHalf(bar, clip, reverse)
 	if bar._mask then
 		AddMask(fill, half, Media.texture.barMask, bar)
 		AddMask(stripes, half, Media.texture.barMask, bar)
+	elseif bar._caps then
+		W.AddCaps(half, bar._caps, bar, fill, stripes)
 	end
 	return half
 end
@@ -1056,7 +1079,10 @@ function W.CreateBar(parent, opts)
 	for k, v in pairs(Bar) do bar[k] = v end
 	bar._smooth = opts.smooth ~= false
 
-	if opts.rounded ~= false then
+	if opts.caps then
+		bar._caps = opts.height
+		W.AddCaps(bar, opts.height, bar, bar:GetStatusBarTexture(), bg)
+	elseif opts.rounded ~= false then
 		-- One mask anchored to the bar's full extent, shared by fill and
 		-- background. The fill keeps a square leading edge as it depletes, which
 		-- is what you want: a rounded head would read as "nearly empty".

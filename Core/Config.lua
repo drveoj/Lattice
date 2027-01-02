@@ -189,7 +189,8 @@ Config.defaults = {
 				show    = "off",
 				-- auto | tank | damage | healer.
 				role    = "auto",
-				scale   = 1,
+				-- Its own scale. False is the rest of Lattice's.
+				size    = false,
 				-- bottom | top: where the target's part is, under your own or
 				-- over it. The block grows that way when something is targeted.
 				target  = "bottom",
